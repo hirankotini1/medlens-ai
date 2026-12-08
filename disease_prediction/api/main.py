@@ -633,7 +633,119 @@ def get_single_appointment (appointment_id :str ):
     apt =db .get_patient_appointment (appointment_id )
     if not apt :
         raise HTTPException (status_code =404 ,detail ="Appointment not found.")
-    return apt 
+    return apt
+
+
+class AppointmentStatusUpdateRequest(BaseModel):
+    status: str
+    doctor_notes: Optional[str] = None
+
+
+class OpdCallNextRequest(BaseModel):
+    room_number: str = "101"
+
+
+class OpdWalkInRequest(BaseModel):
+    patient_name: str
+    room_number: str = "101"
+    department: Optional[str] = None
+    patient_id: Optional[str] = None
+    phone: Optional[str] = None
+    reason: Optional[str] = None
+
+
+class PrescriptionCreateRequest(BaseModel):
+    patient_id: str = "PAT-1001"
+    patient_name: Optional[str] = None
+    appointment_id: Optional[str] = None
+    doctor_name: Optional[str] = "Dr. Priya Sharma, MD"
+    doctor_reg: Optional[str] = "NMC/2018/049182"
+    diagnosis: str
+    medicines: List[Dict[str, Any]] = []
+    advice: Optional[str] = ""
+    soap_s: Optional[str] = ""
+    soap_o: Optional[str] = ""
+    soap_a: Optional[str] = ""
+    soap_p: Optional[str] = ""
+    source: Optional[str] = "rx_hub"
+    mark_completed: bool = False
+
+
+class TeleconsultSaveRequest(BaseModel):
+    session_id: Optional[str] = None
+    patient_id: str = "PAT-1001"
+    patient_name: Optional[str] = None
+    appointment_id: Optional[str] = None
+    doctor_name: Optional[str] = "Dr. Priya Sharma, MD"
+    room_code: Optional[str] = "#TC-408"
+    transcript: List[Dict[str, Any]] = []
+    vitals: Dict[str, Any] = {}
+    soap_s: Optional[str] = ""
+    soap_o: Optional[str] = ""
+    soap_a: Optional[str] = ""
+    soap_p: Optional[str] = ""
+    status: Optional[str] = "Saved"
+    mark_completed: bool = False
+
+
+@app.patch("/api/appointments/{appointment_id}/status", tags=["Patient Registration & Appointments"])
+def patch_appointment_status(appointment_id: str, req: AppointmentStatusUpdateRequest):
+    """Updates an appointment checkup status (Confirmed / In Consultation / Completed) and syncs live OPD queue."""
+    updated = db.update_appointment_status(appointment_id, req.status, req.doctor_notes)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Appointment not found.")
+    return {"status": "success", "appointment": updated, "queue": db.get_live_opd_queue()}
+
+
+@app.get("/api/opd/queue", tags=["OPD Waiting Tracker"])
+def get_live_opd_queue_endpoint(patient_id: Optional[str] = None):
+    """Returns real-time OPD waiting queue, room serving tokens, completed checkups, and optional patient position."""
+    return db.get_live_opd_queue(patient_id=patient_id)
+
+
+@app.post("/api/opd/call-next", tags=["OPD Waiting Tracker"])
+def post_opd_call_next(req: OpdCallNextRequest):
+    """Completes current patient in room and calls next waiting token from database."""
+    return db.call_next_opd_patient(req.room_number)
+
+
+@app.post("/api/opd/walk-in", tags=["OPD Waiting Tracker"])
+def post_opd_walkin(req: OpdWalkInRequest):
+    """Issues a real walk-in OPD appointment and token persisted in SQLite."""
+    return db.issue_walkin_opd_token(
+        patient_name=req.patient_name,
+        room_number=req.room_number,
+        department=req.department,
+        patient_id=req.patient_id,
+        phone=req.phone,
+        reason=req.reason,
+    )
+
+
+@app.get("/api/prescriptions", tags=["Digital Prescriptions"])
+def get_prescriptions(patient_id: Optional[str] = None, limit: int = 50):
+    """Lists saved digital prescriptions from database (newest first)."""
+    return db.list_patient_prescriptions(patient_id=patient_id, limit=limit)
+
+
+@app.post("/api/prescriptions", tags=["Digital Prescriptions"])
+def create_prescription(req: PrescriptionCreateRequest):
+    """Saves an official digital prescription and optionally completes the patient's OPD checkup."""
+    rx = db.create_patient_prescription(req.model_dump())
+    return {"status": "success", "prescription": rx, "queue": db.get_live_opd_queue()}
+
+
+@app.get("/api/teleconsult/sessions", tags=["Virtual Teleconsultation"])
+def get_teleconsult_sessions(patient_id: Optional[str] = None, limit: int = 25):
+    """Lists saved telehealth consultation transcripts, vitals, and SOAP notes."""
+    return db.list_teleconsult_sessions(patient_id=patient_id, limit=limit)
+
+
+@app.post("/api/teleconsult/sessions", tags=["Virtual Teleconsultation"])
+def post_teleconsult_session(req: TeleconsultSaveRequest):
+    """Saves live telehealth consultation transcript, vitals, and SOAP notes (optionally completing checkup)."""
+    sess = db.save_teleconsult_session(req.model_dump())
+    return {"status": "success", "session": sess, "queue": db.get_live_opd_queue()} 
 
 
 @app .get ("/api/reports",tags =["Pathology Management"])

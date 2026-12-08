@@ -419,6 +419,63 @@ def init_db ():
     if 'interview_state_json' not in cc_cols:
         cursor.execute("ALTER TABLE clinical_cases ADD COLUMN interview_state_json TEXT DEFAULT '{}'")
 
+    # ── Interlinked OPD Queue, Prescriptions & Telehealth Tables ─────────────────
+    cursor.execute("PRAGMA table_info(patient_appointments)")
+    apt_cols = [r['name'] for r in cursor.fetchall()]
+    if 'room_number' not in apt_cols:
+        cursor.execute("ALTER TABLE patient_appointments ADD COLUMN room_number TEXT DEFAULT '101'")
+    if 'token_number' not in apt_cols:
+        cursor.execute("ALTER TABLE patient_appointments ADD COLUMN token_number TEXT DEFAULT ''")
+    if 'completed_at' not in apt_cols:
+        cursor.execute("ALTER TABLE patient_appointments ADD COLUMN completed_at TEXT")
+    if 'doctor_notes' not in apt_cols:
+        cursor.execute("ALTER TABLE patient_appointments ADD COLUMN doctor_notes TEXT")
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS patient_prescriptions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        rx_id TEXT UNIQUE NOT NULL,
+        patient_id TEXT NOT NULL,
+        patient_name TEXT NOT NULL,
+        appointment_id TEXT,
+        doctor_name TEXT NOT NULL,
+        doctor_reg TEXT DEFAULT 'NMC/2018/049182',
+        diagnosis TEXT NOT NULL,
+        medicines_json TEXT NOT NULL DEFAULT '[]',
+        advice TEXT DEFAULT '',
+        soap_s TEXT DEFAULT '',
+        soap_o TEXT DEFAULT '',
+        soap_a TEXT DEFAULT '',
+        soap_p TEXT DEFAULT '',
+        source TEXT DEFAULT 'rx_hub',
+        created_at TEXT NOT NULL
+    );
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS teleconsult_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT UNIQUE NOT NULL,
+        patient_id TEXT NOT NULL,
+        patient_name TEXT NOT NULL,
+        appointment_id TEXT,
+        doctor_name TEXT NOT NULL DEFAULT 'Dr. Priya Sharma, MD',
+        room_code TEXT DEFAULT '#TC-408',
+        transcript_json TEXT NOT NULL DEFAULT '[]',
+        vitals_json TEXT NOT NULL DEFAULT '{}',
+        soap_s TEXT DEFAULT '',
+        soap_o TEXT DEFAULT '',
+        soap_a TEXT DEFAULT '',
+        soap_p TEXT DEFAULT '',
+        status TEXT DEFAULT 'Active',
+        created_at TEXT NOT NULL,
+        completed_at TEXT
+    );
+    """)
+
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_rx_patient ON patient_prescriptions(patient_id);")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_teleconsult_patient ON teleconsult_sessions(patient_id);")
+
 
     cursor .execute ("SELECT password_hash FROM users WHERE username = 'admin'")
     admin_row =cursor .fetchone ()
@@ -455,6 +512,7 @@ def init_db ():
 
     conn .commit ()
     seed_demo_data (conn )
+    ensure_interlinked_demo_data(conn)
     conn .close ()
 
 
@@ -1758,12 +1816,18 @@ def register_patient_appointment (data :Dict [str ,Any ])->Dict [str ,Any ]:
         ))
 
 
+    dept_val = data.get("department") or "General Medicine"
+    room_num, token_prefix, default_doc = resolve_opd_room(dept_val, data.get("room_number"))
+    next_tok_num = _next_room_token_number(cursor, room_num)
+    token_str = f"#{token_prefix}-{next_tok_num:02d}"
+
     cursor .execute ("""
     INSERT INTO patient_appointments (
         appointment_id, patient_id, full_name, age, gender, phone, email, address,
         emergency_contact, department, doctor_name, appointment_date, time_slot,
-        reason_for_visit, has_insurance, insurance_provider, policy_number, status, access_pin, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Confirmed', ?, ?)
+        reason_for_visit, has_insurance, insurance_provider, policy_number, status, access_pin,
+        room_number, token_number, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Confirmed', ?, ?, ?, ?)
     """,(
     appointment_id ,
     patient_id ,
@@ -1774,8 +1838,8 @@ def register_patient_appointment (data :Dict [str ,Any ])->Dict [str ,Any ]:
     pat_email ,
     data .get ("address") or "",
     data .get ("emergency_contact") or "",
-    data .get ("department") or "General Medicine",
-    data .get ("doctor_name") or data .get ("doctor") or "Dr. Ramesh Gupta",
+    dept_val,
+    data .get ("doctor_name") or data .get ("doctor") or default_doc,
     data .get ("appointment_date") or datetime .now ().strftime ("%Y-%m-%d"),
     data .get ("time_slot") or data .get ("appointment_time") or "10:00 AM - 10:30 AM",
     data .get ("reason_for_visit") or data .get ("reason") or data .get ("symptoms") or "General Clinical Consultation",
@@ -1783,6 +1847,8 @@ def register_patient_appointment (data :Dict [str ,Any ])->Dict [str ,Any ]:
     data .get ("insurance_provider") or "",
     data .get ("policy_number") or "",
     raw_pin ,
+    room_num,
+    token_str,
     now_iso 
     ))
 
@@ -2490,4 +2556,532 @@ def get_voice_transcripts(case_id: str) -> List[Dict[str, Any]]:
         return [dict(r) for r in rows]
     finally:
         conn.close()
+
+
+# ==============================================================================
+# INTERLINKED OPD QUEUE, PRESCRIPTIONS & TELECONSULTATION HELPERS
+# ==============================================================================
+
+OPD_ROOM_MAP = {
+    "101": {"room": "101", "prefix": "A", "dept": "General Medicine", "doctor": "Dr. Priya Sharma, MD"},
+    "104": {"room": "104", "prefix": "C", "dept": "Cardiology", "doctor": "Dr. Rajiv Menon, DM"},
+    "202": {"room": "202", "prefix": "N", "dept": "Neurology", "doctor": "Dr. Sunita Rao, DM"},
+    "305": {"room": "305", "prefix": "P", "dept": "Pediatrics", "doctor": "Dr. Anand Verma, MD"},
+}
+
+
+def resolve_opd_room(department: Optional[str] = None, room_number: Optional[str] = None):
+    """Maps a department or room number to canonical (room_number, token_prefix, doctor_name)."""
+    if room_number and str(room_number) in OPD_ROOM_MAP:
+        cfg = OPD_ROOM_MAP[str(room_number)]
+        return cfg["room"], cfg["prefix"], cfg["doctor"]
+    dept_low = (department or "").lower()
+    if "cardio" in dept_low:
+        cfg = OPD_ROOM_MAP["104"]
+    elif "neuro" in dept_low:
+        cfg = OPD_ROOM_MAP["202"]
+    elif "pediat" in dept_low or "child" in dept_low:
+        cfg = OPD_ROOM_MAP["305"]
+    else:
+        cfg = OPD_ROOM_MAP["101"]
+    return cfg["room"], cfg["prefix"], cfg["doctor"]
+
+
+def _next_room_token_number(cursor, room_num: str) -> int:
+    cursor.execute("SELECT token_number FROM patient_appointments WHERE room_number = ?", (room_num,))
+    max_num = 0
+    for row in cursor.fetchall():
+        tok = (row["token_number"] or "").strip()
+        if "-" in tok:
+            try:
+                val = int(tok.split("-")[-1])
+                if val > max_num:
+                    max_num = val
+            except ValueError:
+                pass
+    return max_num + 1
+
+
+def ensure_interlinked_demo_data(conn):
+    """Seeds realistic initial OPD appointments, prescriptions, and teleconsult notes if empty."""
+    cursor = conn.cursor()
+    now = datetime.now().isoformat()
+    today = now[:10]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM patient_appointments")
+    if cursor.fetchone()["cnt"] == 0:
+        demo_apts = [
+            ("APT-2026-101", "PAT-1001", "Priya Sharma", 28, "Female", "+91-9876543210", "priya.s@example.com",
+             "General Medicine", "Dr. Priya Sharma, MD", today, "09:30 AM", "Fatigue & low hemoglobin review",
+             "In Consultation", "PIN-1001", "101", "#A-01", now, None),
+            ("APT-2026-102", "PAT-1002", "Rahul Verma", 43, "Male", "+91-9876543211", "rahul.v@example.com",
+             "Cardiology", "Dr. Rajiv Menon, DM", today, "10:00 AM", "High fever & platelet monitoring",
+             "Confirmed", "PIN-1002", "104", "#C-01", now, None),
+            ("APT-2026-103", "PAT-1003", "Amitabh Sen", 65, "Male", "+91-9876543212", "amitabh.s@example.com",
+             "General Medicine", "Dr. Priya Sharma, MD", today, "10:15 AM", "Liver panel follow-up",
+             "Confirmed", "PIN-1003", "101", "#A-02", now, None),
+            ("APT-2026-104", "PAT-1004", "Sunita Nair", 36, "Female", "+91-9876543213", "sunita.n@example.com",
+             "Neurology", "Dr. Sunita Rao, DM", today, "10:30 AM", "Headache & thyroid evaluation",
+             "Confirmed", "PIN-1004", "202", "#N-01", now, None),
+        ]
+        cursor.executemany("""
+        INSERT INTO patient_appointments (
+            appointment_id, patient_id, full_name, age, gender, phone, email,
+            department, doctor_name, appointment_date, time_slot, reason_for_visit,
+            status, access_pin, room_number, token_number, created_at, completed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, demo_apts)
+    else:
+        # Backfill room_number / token_number on legacy appointments created without them
+        cursor.execute("SELECT appointment_id, department, room_number, token_number FROM patient_appointments")
+        for row in cursor.fetchall():
+            if not (row["token_number"] or "").strip():
+                r_num, pfx, _ = resolve_opd_room(row["department"], row["room_number"])
+                n_tok = _next_room_token_number(cursor, r_num)
+                cursor.execute(
+                    "UPDATE patient_appointments SET room_number = ?, token_number = ? WHERE appointment_id = ?",
+                    (r_num, f"#{pfx}-{n_tok:02d}", row["appointment_id"])
+                )
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM patient_prescriptions")
+    if cursor.fetchone()["cnt"] == 0:
+        sample_meds = json.dumps([
+            {"num": 1, "name": "Tab. Ferrous Ascorbate + Folic Acid 100mg", "sub": "Hematinic / Iron Support", "dose": "1 Tablet", "freq": "1 - 0 - 0 (OD)", "food": "After Lunch with Vit C", "dur": "30 Days"},
+            {"num": 2, "name": "Tab. Vitamin C 500mg", "sub": "Enhances Iron Absorption", "dose": "1 Tablet", "freq": "1 - 0 - 0 (OD)", "food": "After Breakfast", "dur": "30 Days"},
+        ])
+        cursor.execute("""
+        INSERT INTO patient_prescriptions (
+            rx_id, patient_id, patient_name, appointment_id, doctor_name, doctor_reg,
+            diagnosis, medicines_json, advice, soap_s, soap_o, soap_a, soap_p, source, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            "RX-2026-1001", "PAT-1001", "Priya Sharma", "APT-2026-101",
+            "Dr. Priya Sharma, MD", "NMC/2018/049182",
+            "Microcytic Hypochromic Anemia (D50.9)", sample_meds,
+            "Repeat CBC after 4 weeks. Avoid tea/coffee within 1 hour of iron dose.",
+            "2-week fatigue and exertional tiredness.", "Hb 8.5 g/dL, MCV 71 fL.",
+            "Iron-deficiency anemia workup.", "Oral iron supplementation & repeat CBC.",
+            "seed", now
+        ))
+
+    conn.commit()
+
+
+def get_live_opd_queue(patient_id: Optional[str] = None) -> Dict[str, Any]:
+    """Builds the live OPD queue grouped by consultation room + flat status list."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM patient_appointments ORDER BY id ASC")
+        rows = [dict(r) for r in cursor.fetchall()]
+
+        rooms_out: Dict[str, Any] = {}
+        for r_num, cfg in OPD_ROOM_MAP.items():
+            rooms_out[r_num] = {
+                "room": r_num,
+                "prefix": cfg["prefix"],
+                "department": cfg["dept"],
+                "doctor": cfg["doctor"],
+                "now_serving": None,
+                "waiting": [],
+                "completed": [],
+                "waiting_count": 0,
+                "completed_count": 0,
+            }
+
+        queue_flat: List[Dict[str, Any]] = []
+        active_ticker = None
+
+        for apt in rows:
+            r_num, pfx, default_doc = resolve_opd_room(apt.get("department"), apt.get("room_number"))
+            token = (apt.get("token_number") or "").strip() or f"#{pfx}-{apt['id']:02d}"
+            status_val = (apt.get("status") or "Confirmed").strip()
+            item = {
+                "appointment_id": apt["appointment_id"],
+                "patient_id": apt["patient_id"],
+                "full_name": apt["full_name"],
+                "age": apt.get("age"),
+                "gender": apt.get("gender"),
+                "department": apt.get("department") or OPD_ROOM_MAP[r_num]["dept"],
+                "doctor_name": apt.get("doctor_name") or default_doc,
+                "room_number": r_num,
+                "token_number": token,
+                "time_slot": apt.get("time_slot") or "Walk-In",
+                "reason_for_visit": apt.get("reason_for_visit") or "OPD Consultation",
+                "status": status_val,
+                "doctor_notes": apt.get("doctor_notes") or "",
+                "created_at": apt.get("created_at"),
+                "completed_at": apt.get("completed_at"),
+            }
+            queue_flat.append(item)
+            room_bucket = rooms_out.get(r_num)
+            if room_bucket is None:
+                continue
+
+            low = status_val.lower()
+            if low in ("completed", "done", "discharged"):
+                room_bucket["completed"].append(item)
+            elif low in ("in consultation", "in_consultation", "serving", "active"):
+                room_bucket["now_serving"] = item
+                active_ticker = (
+                    f"Now Serving: Token {token} ({item['full_name']}) in Room {r_num} "
+                    f"({room_bucket['department']} • {room_bucket['doctor']})"
+                )
+            elif low not in ("cancelled",):
+                room_bucket["waiting"].append(item)
+
+        total_waiting = 0
+        total_serving = 0
+        total_completed = 0
+        for r_num, b in rooms_out.items():
+            b["waiting_count"] = len(b["waiting"])
+            b["completed_count"] = len(b["completed"])
+            total_waiting += b["waiting_count"]
+            total_completed += b["completed_count"]
+            if b["now_serving"]:
+                total_serving += 1
+
+        patient_status = None
+        if patient_id:
+            pat_items = [q for q in queue_flat if q["patient_id"] == patient_id]
+            if pat_items:
+                latest = pat_items[-1]
+                r_b = rooms_out.get(latest["room_number"], {})
+                pos = None
+                for idx, w in enumerate(r_b.get("waiting", []), start=1):
+                    if w["appointment_id"] == latest["appointment_id"]:
+                        pos = idx
+                        break
+                patient_status = {**latest, "queue_position": pos}
+
+        if not active_ticker:
+            if total_waiting > 0:
+                first_waiting = next((q for q in queue_flat if q["status"].lower() not in ("completed", "cancelled")), None)
+                if first_waiting:
+                    active_ticker = (
+                        f"Next in Queue: Token {first_waiting['token_number']} ({first_waiting['full_name']}) "
+                        f"for Room {first_waiting['room_number']} ({first_waiting['department']})"
+                    )
+            else:
+                active_ticker = f"All scheduled OPD checkups completed ({total_completed} completed today)."
+
+        # Return queue ordered with active/waiting first, completed newest-first
+        def _sort_key(q):
+            st = q["status"].lower()
+            if "consult" in st or "serving" in st:
+                return (0, q["appointment_id"])
+            if st in ("confirmed", "waiting", "pending"):
+                return (1, q["appointment_id"])
+            return (2, q["appointment_id"])
+
+        queue_flat.sort(key=_sort_key)
+
+        return {
+            "rooms": rooms_out,
+            "queue": queue_flat,
+            "counts": {
+                "waiting": total_waiting,
+                "in_consultation": total_serving,
+                "completed": total_completed,
+                "total": len(queue_flat),
+            },
+            "ticker": active_ticker,
+            "patient_status": patient_status,
+        }
+    finally:
+        conn.close()
+
+
+def update_appointment_status(appointment_id: str, new_status: str, doctor_notes: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Updates an OPD appointment status (Confirmed / In Consultation / Completed) and timestamps completion."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM patient_appointments WHERE appointment_id = ?", (appointment_id,))
+        row = cursor.fetchone()
+        if not row:
+            return None
+
+        now = datetime.now().isoformat()
+        completed_at = now if new_status.lower() == "completed" else row["completed_at"]
+        notes_val = doctor_notes if doctor_notes is not None else (row["doctor_notes"] or "")
+        cursor.execute(
+            "UPDATE patient_appointments SET status = ?, completed_at = ?, doctor_notes = ? WHERE appointment_id = ?",
+            (new_status, completed_at, notes_val, appointment_id)
+        )
+        conn.commit()
+        cursor.execute("SELECT * FROM patient_appointments WHERE appointment_id = ?", (appointment_id,))
+        return dict(cursor.fetchone())
+    finally:
+        conn.close()
+
+
+def call_next_opd_patient(room_number: str) -> Dict[str, Any]:
+    """Marks current 'In Consultation' in room as 'Completed' and promotes next waiting patient."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        now = datetime.now().isoformat()
+        r_num, pfx, doc_name = resolve_opd_room(None, room_number)
+
+        cursor.execute("""
+        UPDATE patient_appointments
+        SET status = 'Completed', completed_at = ?
+        WHERE room_number = ? AND LOWER(status) IN ('in consultation', 'serving', 'active')
+        """, (now, r_num))
+
+        cursor.execute("""
+        SELECT * FROM patient_appointments
+        WHERE room_number = ? AND LOWER(status) IN ('confirmed', 'waiting', 'pending')
+        ORDER BY id ASC LIMIT 1
+        """, (r_num,))
+        next_row = cursor.fetchone()
+        called = None
+        if next_row:
+            cursor.execute(
+                "UPDATE patient_appointments SET status = 'In Consultation' WHERE appointment_id = ?",
+                (next_row["appointment_id"],)
+            )
+            cursor.execute("SELECT * FROM patient_appointments WHERE appointment_id = ?", (next_row["appointment_id"],))
+            called = dict(cursor.fetchone())
+        conn.commit()
+    finally:
+        conn.close()
+
+    queue_state = get_live_opd_queue()
+    return {"called": called, "room": r_num, "doctor": doc_name, "queue": queue_state}
+
+
+def issue_walkin_opd_token(
+    patient_name: str,
+    room_number: str = "101",
+    department: Optional[str] = None,
+    patient_id: Optional[str] = None,
+    phone: Optional[str] = None,
+    reason: Optional[str] = None
+) -> Dict[str, Any]:
+    """Creates a real walk-in patient appointment with a sequential OPD room token."""
+    r_num, _, default_doc = resolve_opd_room(department, room_number)
+    dept_name = department or OPD_ROOM_MAP[r_num]["dept"]
+    payload = {
+        "patient_id": patient_id,
+        "full_name": patient_name or "Walk-In Patient",
+        "age": 32,
+        "gender": "Unspecified",
+        "phone": phone or "+91-9000000000",
+        "department": dept_name,
+        "doctor_name": default_doc,
+        "room_number": r_num,
+        "time_slot": "Walk-In",
+        "reason_for_visit": reason or "OPD Walk-In Consultation",
+    }
+    created = register_patient_appointment(payload)
+    queue_state = get_live_opd_queue()
+    return {"appointment": created, "queue": queue_state}
+
+
+def create_patient_prescription(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Saves a real digital prescription in SQLite and optionally completes the linked OPD checkup."""
+    conn = get_db_connection()
+    now = datetime.now().isoformat()
+    rx_id = f"RX-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(2).upper()}"
+    patient_id = (data.get("patient_id") or "PAT-1001").strip()
+    patient_name = (data.get("patient_name") or "").strip()
+    appointment_id = (data.get("appointment_id") or "").strip() or None
+
+    try:
+        cursor = conn.cursor()
+        if not patient_name:
+            cursor.execute("SELECT name FROM patients WHERE patient_id = ?", (patient_id,))
+            prow = cursor.fetchone()
+            patient_name = prow["name"] if prow else patient_id
+
+        meds = data.get("medicines") or []
+        meds_json = json.dumps(meds) if not isinstance(meds, str) else meds
+
+        cursor.execute("""
+        INSERT INTO patient_prescriptions (
+            rx_id, patient_id, patient_name, appointment_id, doctor_name, doctor_reg,
+            diagnosis, medicines_json, advice, soap_s, soap_o, soap_a, soap_p, source, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            rx_id,
+            patient_id,
+            patient_name,
+            appointment_id,
+            data.get("doctor_name") or "Dr. Priya Sharma, MD",
+            data.get("doctor_reg") or "NMC/2018/049182",
+            data.get("diagnosis") or "General Clinical Assessment",
+            meds_json,
+            data.get("advice") or "",
+            data.get("soap_s") or "",
+            data.get("soap_o") or "",
+            data.get("soap_a") or "",
+            data.get("soap_p") or "",
+            data.get("source") or "rx_hub",
+            now
+        ))
+
+        completed_apt_id = None
+        if data.get("mark_completed"):
+            if appointment_id:
+                cursor.execute(
+                    "UPDATE patient_appointments SET status = 'Completed', completed_at = ? WHERE appointment_id = ?",
+                    (now, appointment_id)
+                )
+                completed_apt_id = appointment_id
+            else:
+                cursor.execute("""
+                SELECT appointment_id FROM patient_appointments
+                WHERE patient_id = ? AND LOWER(status) NOT IN ('completed', 'cancelled')
+                ORDER BY id DESC LIMIT 1
+                """, (patient_id,))
+                arow = cursor.fetchone()
+                if arow:
+                    cursor.execute(
+                        "UPDATE patient_appointments SET status = 'Completed', completed_at = ? WHERE appointment_id = ?",
+                        (now, arow["appointment_id"])
+                    )
+                    completed_apt_id = arow["appointment_id"]
+
+        conn.commit()
+        cursor.execute("SELECT * FROM patient_prescriptions WHERE rx_id = ?", (rx_id,))
+        row = dict(cursor.fetchone())
+        row["medicines"] = json.loads(row.get("medicines_json") or "[]")
+        row["completed_appointment_id"] = completed_apt_id
+        return row
+    finally:
+        conn.close()
+
+
+def list_patient_prescriptions(patient_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+    """Lists saved prescriptions (optionally filtered by patient_id), newest first."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        if patient_id:
+            cursor.execute(
+                "SELECT * FROM patient_prescriptions WHERE patient_id = ? ORDER BY id DESC LIMIT ?",
+                (patient_id, limit)
+            )
+        else:
+            cursor.execute("SELECT * FROM patient_prescriptions ORDER BY id DESC LIMIT ?", (limit,))
+        out = []
+        for r in cursor.fetchall():
+            d = dict(r)
+            try:
+                d["medicines"] = json.loads(d.get("medicines_json") or "[]")
+            except Exception:
+                d["medicines"] = []
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def save_teleconsult_session(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Persists a live Telehealth encounter transcript, vitals, and SOAP note in SQLite."""
+    conn = get_db_connection()
+    now = datetime.now().isoformat()
+    session_id = (data.get("session_id") or "").strip() or f"TC-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(2).upper()}"
+    patient_id = (data.get("patient_id") or "PAT-1001").strip()
+    patient_name = (data.get("patient_name") or "").strip()
+    appointment_id = (data.get("appointment_id") or "").strip() or None
+    mark_completed = bool(data.get("mark_completed"))
+
+    try:
+        cursor = conn.cursor()
+        if not patient_name:
+            cursor.execute("SELECT name FROM patients WHERE patient_id = ?", (patient_id,))
+            prow = cursor.fetchone()
+            patient_name = prow["name"] if prow else patient_id
+
+        transcript_val = data.get("transcript") or []
+        transcript_json = json.dumps(transcript_val) if not isinstance(transcript_val, str) else transcript_val
+        vitals_val = data.get("vitals") or {}
+        vitals_json = json.dumps(vitals_val) if not isinstance(vitals_val, str) else vitals_val
+        status_val = "Completed" if mark_completed else (data.get("status") or "Saved")
+        completed_at = now if mark_completed else None
+
+        cursor.execute("""
+        INSERT INTO teleconsult_sessions (
+            session_id, patient_id, patient_name, appointment_id, doctor_name, room_code,
+            transcript_json, vitals_json, soap_s, soap_o, soap_a, soap_p, status, created_at, completed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(session_id) DO UPDATE SET
+            transcript_json = excluded.transcript_json,
+            vitals_json = excluded.vitals_json,
+            soap_s = excluded.soap_s,
+            soap_o = excluded.soap_o,
+            soap_a = excluded.soap_a,
+            soap_p = excluded.soap_p,
+            status = excluded.status,
+            completed_at = COALESCE(excluded.completed_at, teleconsult_sessions.completed_at)
+        """, (
+            session_id, patient_id, patient_name, appointment_id,
+            data.get("doctor_name") or "Dr. Priya Sharma, MD",
+            data.get("room_code") or "#TC-408",
+            transcript_json, vitals_json,
+            data.get("soap_s") or "", data.get("soap_o") or "",
+            data.get("soap_a") or "", data.get("soap_p") or "",
+            status_val, now, completed_at
+        ))
+
+        if mark_completed:
+            if appointment_id:
+                cursor.execute(
+                    "UPDATE patient_appointments SET status = 'Completed', completed_at = ?, doctor_notes = ? WHERE appointment_id = ?",
+                    (now, data.get("soap_a") or data.get("soap_p") or "Teleconsultation Completed", appointment_id)
+                )
+            else:
+                cursor.execute("""
+                SELECT appointment_id FROM patient_appointments
+                WHERE patient_id = ? AND LOWER(status) NOT IN ('completed', 'cancelled')
+                ORDER BY id DESC LIMIT 1
+                """, (patient_id,))
+                arow = cursor.fetchone()
+                if arow:
+                    cursor.execute(
+                        "UPDATE patient_appointments SET status = 'Completed', completed_at = ? WHERE appointment_id = ?",
+                        (now, arow["appointment_id"])
+                    )
+
+        conn.commit()
+        cursor.execute("SELECT * FROM teleconsult_sessions WHERE session_id = ?", (session_id,))
+        res = dict(cursor.fetchone())
+        res["transcript"] = json.loads(res.get("transcript_json") or "[]")
+        res["vitals"] = json.loads(res.get("vitals_json") or "{}")
+        return res
+    finally:
+        conn.close()
+
+
+def list_teleconsult_sessions(patient_id: Optional[str] = None, limit: int = 25) -> List[Dict[str, Any]]:
+    """Lists saved teleconsultation encounters, newest first."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        if patient_id:
+            cursor.execute(
+                "SELECT * FROM teleconsult_sessions WHERE patient_id = ? ORDER BY id DESC LIMIT ?",
+                (patient_id, limit)
+            )
+        else:
+            cursor.execute("SELECT * FROM teleconsult_sessions ORDER BY id DESC LIMIT ?", (limit,))
+        out = []
+        for r in cursor.fetchall():
+            d = dict(r)
+            try:
+                d["transcript"] = json.loads(d.get("transcript_json") or "[]")
+            except Exception:
+                d["transcript"] = []
+            try:
+                d["vitals"] = json.loads(d.get("vitals_json") or "{}")
+            except Exception:
+                d["vitals"] = {}
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
 

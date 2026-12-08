@@ -2374,7 +2374,7 @@ function handleAdminLogout() {
 }
 
 function switchAdminSubtab(subtab) {
-    const tabs = ['reports', 'patients', 'issues', 'reminders', 'cases'];
+    const tabs = ['reports', 'opd', 'patients', 'issues', 'reminders', 'cases'];
     tabs.forEach(t => {
         const btn = document.getElementById(`btn-adm-tab-${t}`);
         const cont = document.getElementById(`adm-${t}-container`);
@@ -2389,6 +2389,8 @@ function switchAdminSubtab(subtab) {
 
     if (subtab === 'reports') {
         loadAdminData();
+    } else if (subtab === 'opd') {
+        if (typeof loadDoctorOpdQueue === 'function') loadDoctorOpdQueue();
     } else if (subtab === 'issues') {
         loadAdminReportedIssues();
     } else if (subtab === 'reminders') {
@@ -2404,6 +2406,7 @@ async function loadAdminData() {
     const adminBox = document.getElementById('admin-dashboard-box');
     const isBoxVisible = adminBox && adminBox.style.display !== 'none';
     if (!isBoxVisible && (!currentAuth.token || currentAuth.role !== 'admin')) return;
+    if (typeof loadDoctorOpdQueue === 'function') loadDoctorOpdQueue();
 
     try {
         const headers = {};
@@ -10157,22 +10160,194 @@ document.addEventListener('keydown', (e) => {
    MARKET-READY CLINICAL SUITE: TELEHEALTH, RX HUB, LIVE OPD QUEUE, CALENDAR SYNC
    ========================================================================== */
 
-// 1. VIRTUAL TELEMEDICINE CONSULTATION ROOM & LIVE AI SCRIBE
+// 1. INTERLINKED CLINICAL CONTEXT & DOCTOR OPD CHECKUPS
+window.activeClinicalContext = {
+    patientId: 'PAT-1001',
+    patientName: 'Priya Sharma',
+    appointmentId: null,
+    queueData: null,
+    prescriptions: [],
+    teleconsultSessions: []
+};
+
+function getSignedInPatientId() {
+    try {
+        if (typeof currentAuth !== 'undefined' && currentAuth && currentAuth.patientId) return currentAuth.patientId;
+        const heroId = document.getElementById('hero-pat-id');
+        if (heroId && heroId.value && heroId.value.trim()) return heroId.value.trim();
+        const dashId = document.getElementById('dash-patient-id');
+        if (dashId && dashId.textContent && dashId.textContent.trim() && dashId.textContent.trim() !== '-') return dashId.textContent.trim();
+    } catch (e) {}
+    return window.activeClinicalContext.patientId || 'PAT-1001';
+}
+
+async function ensureInterlinkedPatientsAndQueue() {
+    try {
+        const [patRes, queueRes] = await Promise.all([
+            fetch(apiUrl('/api/patients/public')),
+            fetch(apiUrl('/api/opd/queue?patient_id=' + encodeURIComponent(getSignedInPatientId())))
+        ]);
+        if (patRes.ok) {
+            const list = await patRes.json();
+            if (Array.isArray(list) && list.length > 0) allPatients = list;
+        }
+        if (queueRes.ok) {
+            window.activeClinicalContext.queueData = await queueRes.json();
+        }
+    } catch (e) {
+        console.warn('Interlinked queue/patient fetch warning:', e);
+    }
+    return window.activeClinicalContext.queueData;
+}
+
+function populateClinicalPatientSelect(selectId, selectedPid) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    const queueList = (window.activeClinicalContext.queueData && window.activeClinicalContext.queueData.queue) || [];
+    const seen = new Set();
+    const options = [];
+
+    queueList.forEach(q => {
+        if (!seen.has(q.patient_id)) {
+            seen.add(q.patient_id);
+            options.push({
+                id: q.patient_id,
+                label: `${q.full_name} (${q.patient_id} • ${q.token_number} • ${q.status})`
+            });
+        }
+    });
+    (allPatients || []).forEach(p => {
+        if (!seen.has(p.patient_id)) {
+            seen.add(p.patient_id);
+            options.push({
+                id: p.patient_id,
+                label: `${p.name} (${p.patient_id})`
+            });
+        }
+    });
+    if (options.length === 0) {
+        options.push({ id: 'PAT-1001', label: 'Priya Sharma (PAT-1001)' });
+    }
+
+    sel.innerHTML = options.map(o => `<option value="${o.id}">${o.label}</option>`).join('');
+    if (selectedPid && seen.has(selectedPid)) {
+        sel.value = selectedPid;
+    } else if (options.length > 0) {
+        sel.value = options[0].id;
+    }
+}
+
+async function loadDoctorOpdQueue() {
+    const tbody = document.getElementById('admin-opd-table-body');
+    const badge = document.getElementById('adm-opd-waiting-badge');
+    try {
+        const res = await fetch(apiUrl('/api/opd/queue'));
+        if (!res.ok) return;
+        const data = await res.json();
+        window.activeClinicalContext.queueData = data;
+        const qList = data.queue || [];
+        const activeCount = (data.counts && ((data.counts.waiting || 0) + (data.counts.in_consultation || 0))) || 0;
+        if (badge) badge.textContent = String(activeCount);
+
+        if (!tbody) return;
+        if (qList.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: #64748b; padding: 24px;">No OPD appointments queued yet. Register a patient or issue a walk-in token.</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = qList.map(item => {
+            const stLow = (item.status || 'Confirmed').toLowerCase();
+            const isCompleted = stLow === 'completed';
+            const isServing = stLow.includes('consult') || stLow === 'serving';
+            const pillStyle = isCompleted
+                ? 'background: #dcfce7; color: #166534; border: 1px solid #86efac;'
+                : (isServing
+                    ? 'background: #dbeafe; color: #1d4ed8; border: 1px solid #93c5fd;'
+                    : 'background: #fef3c7; color: #92400e; border: 1px solid #fde68a;');
+            const stLabel = isCompleted ? '✓ Completed' : (isServing ? '● In Checkup' : '⏳ Waiting');
+            const safeReason = (item.reason_for_visit || 'OPD Consultation').replace(/'/g, "\\'");
+            return `
+                <tr>
+                    <td>
+                        <strong style="color: #0284c7; font-size: 0.92rem;">${item.token_number}</strong>
+                        <div style="font-size: 0.74rem; color: #64748b;">Room ${item.room_number}</div>
+                    </td>
+                    <td>
+                        <div style="font-weight: 800; color: #0f172a;">${item.full_name}</div>
+                        <div style="font-size: 0.74rem; color: #64748b;">${item.patient_id} &bull; ${item.age || '--'}Y / ${item.gender || '--'}</div>
+                    </td>
+                    <td>
+                        <div style="font-weight: 700; color: #334155;">${item.department}</div>
+                        <div style="font-size: 0.74rem; color: #64748b;">${item.doctor_name}</div>
+                    </td>
+                    <td>
+                        <div style="font-size: 0.82rem; color: #334155;">${item.reason_for_visit || 'General Checkup'}</div>
+                        <div style="font-size: 0.72rem; color: #64748b;">${item.time_slot || 'Walk-In'}</div>
+                    </td>
+                    <td>
+                        <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 800; ${pillStyle}">${stLabel}</span>
+                    </td>
+                    <td>
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                            <button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 0.76rem;" onclick="openTelemedicineModal('${item.patient_id}', '${item.appointment_id}')" title="Start video visit for ${item.full_name}">🎥 Video</button>
+                            <button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 0.76rem; color: #0284c7; border-color: #bae6fd;" onclick="openPrescriptionModal('${item.patient_id}', '${item.appointment_id}', '${safeReason}')" title="Write Rx for ${item.full_name}">℞ Rx</button>
+                            ${!isCompleted
+                                ? `<button type="button" class="btn-primary" style="padding: 4px 10px; font-size: 0.76rem; background: #16a34a;" onclick="doctorSetAppointmentStatus('${item.appointment_id}', 'Completed')" title="Mark checkup completed & sync Live OPD Waiting Tracker">✅ Complete Checkup</button>`
+                                : `<button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 0.74rem;" onclick="doctorSetAppointmentStatus('${item.appointment_id}', 'Confirmed')" title="Re-open checkup in queue">↺ Reopen</button>`
+                            }
+                        </div>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    } catch (e) {
+        console.error('loadDoctorOpdQueue failed:', e);
+    }
+}
+window.loadDoctorOpdQueue = loadDoctorOpdQueue;
+
+async function doctorSetAppointmentStatus(appointmentId, newStatus) {
+    try {
+        const res = await fetch(apiUrl(`/api/appointments/${encodeURIComponent(appointmentId)}/status`), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: newStatus })
+        });
+        if (!res.ok) throw new Error('Status update failed');
+        const payload = await res.json();
+        if (payload && payload.queue) {
+            window.activeClinicalContext.queueData = payload.queue;
+            renderOpdQueueData(payload.queue);
+        }
+        await loadDoctorOpdQueue();
+        if (typeof playHospitalChime === 'function') playHospitalChime();
+    } catch (e) {
+        alert('Could not update checkup status: ' + e.message);
+    }
+}
+window.doctorSetAppointmentStatus = doctorSetAppointmentStatus;
+
+
+// 1B. VIRTUAL TELEMEDICINE CONSULTATION ROOM & DATABASE SCRIBE
 var telehealthTimerInterval = null;
-var telehealthSeconds = 272; // Start at 04:32 for realism
+var telehealthSeconds = 0;
 var telehealthMediaStream = null;
 var telehealthSpeechRec = null;
 
-function openTelemedicineModal() {
+async function openTelemedicineModal(optPatientId, optAptId) {
     var modal = document.getElementById('telemedicine-modal');
     if (!modal) return;
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
 
-    // Synchronize active patient metadata & vitals if available
-    syncTelehealthPatientData();
+    await ensureInterlinkedPatientsAndQueue();
+    const pid = optPatientId || getSignedInPatientId();
+    window.activeClinicalContext.patientId = pid;
+    if (optAptId) window.activeClinicalContext.appointmentId = optAptId;
+    populateClinicalPatientSelect('th-patient-select', pid);
+    await loadTelehealthPatientContext(pid, optAptId);
 
-    // Start consultation timer
+    telehealthSeconds = 0;
     if (telehealthTimerInterval) clearInterval(telehealthTimerInterval);
     telehealthTimerInterval = setInterval(function() {
         telehealthSeconds++;
@@ -10184,6 +10359,157 @@ function openTelemedicineModal() {
 }
 window.openTelemedicineModal = openTelemedicineModal;
 
+function onTelehealthPatientChange(pid) {
+    window.activeClinicalContext.patientId = pid;
+    window.activeClinicalContext.appointmentId = null;
+    loadTelehealthPatientContext(pid, null);
+}
+window.onTelehealthPatientChange = onTelehealthPatientChange;
+
+async function loadTelehealthPatientContext(pid, optAptId) {
+    const queueList = (window.activeClinicalContext.queueData && window.activeClinicalContext.queueData.queue) || [];
+    const apt = (optAptId && queueList.find(q => q.appointment_id === optAptId))
+        || queueList.find(q => q.patient_id === pid)
+        || null;
+    const pat = (allPatients || []).find(p => p.patient_id === pid) || null;
+
+    const pName = (apt && apt.full_name) || (pat && pat.name) || 'Patient';
+    window.activeClinicalContext.patientName = pName;
+    window.activeClinicalContext.appointmentId = apt ? apt.appointment_id : null;
+
+    var pipLabel = document.getElementById('th-pip-label');
+    if (pipLabel) pipLabel.textContent = pName.split(' ')[0] + ' (' + pid + ')';
+
+    var metaBadge = document.getElementById('th-patient-meta-badge');
+    if (metaBadge) {
+        metaBadge.textContent = apt ? `${pName} • ${apt.token_number}` : `${pName} • ${pid}`;
+    }
+
+    var hrEl = document.getElementById('th-vital-hr');
+    var spo2El = document.getElementById('th-vital-spo2');
+    var bpEl = document.getElementById('th-vital-bp');
+    var tempEl = document.getElementById('th-vital-temp');
+    if (hrEl) hrEl.textContent = 'HR: 76 BPM';
+    if (spo2El) spo2El.textContent = 'SpO2: 98%';
+    if (bpEl) bpEl.textContent = 'BP: 120/80';
+    if (tempEl) tempEl.textContent = 'Temp: 98.6°F';
+
+    var box = document.getElementById('th-transcript-box');
+    var sEl = document.getElementById('th-soap-s');
+    var oEl = document.getElementById('th-soap-o');
+    var aEl = document.getElementById('th-soap-a');
+    var pEl = document.getElementById('th-soap-p');
+    var icdEl = document.getElementById('th-soap-icd');
+    var sessListEl = document.getElementById('th-saved-sessions-list');
+
+    try {
+        const res = await fetch(apiUrl('/api/teleconsult/sessions?patient_id=' + encodeURIComponent(pid)));
+        const sessions = res.ok ? await res.json() : [];
+        window.activeClinicalContext.teleconsultSessions = sessions;
+
+        if (sessions.length > 0) {
+            const latest = sessions[0];
+            if (sEl) sEl.textContent = latest.soap_s || (apt && apt.reason_for_visit) || 'Patient consultation note';
+            if (oEl) oEl.textContent = latest.soap_o || 'Vitals stable (BP 120/80, HR 76 bpm, SpO2 98%).';
+            if (aEl) aEl.textContent = latest.soap_a || 'Clinical evaluation recorded.';
+            if (pEl) pEl.textContent = latest.soap_p || 'Follow prescribed medications and instructions.';
+            if (icdEl) icdEl.textContent = latest.status === 'Completed' ? 'COMPLETED ✓' : 'SAVED SESSION';
+
+            if (box) {
+                const tr = Array.isArray(latest.transcript) ? latest.transcript : [];
+                box.innerHTML = tr.length > 0
+                    ? tr.map(b => `<div class="transcript-bubble ${b.sender === 'Patient' ? 'pat' : 'doc'}"><strong>${b.sender === 'Patient' ? pName + ':' : 'Doctor:'}</strong> "${b.text}"</div>`).join('')
+                    : `<div class="transcript-bubble doc"><strong>Doctor:</strong> "Hello ${pName}, reviewing your record (${pid})."</div>`;
+            }
+            if (sessListEl) {
+                sessListEl.innerHTML = '<strong>Saved Notes:</strong> ' + sessions.slice(0, 3).map(s => `<span style="background:rgba(56,189,248,0.15);padding:2px 6px;border-radius:4px;margin-right:4px;">${s.session_id} (${s.status})</span>`).join('');
+            }
+            return;
+        }
+    } catch (e) {}
+
+    const reason = (apt && apt.reason_for_visit) || 'General clinical checkup and symptom review';
+    if (icdEl) icdEl.textContent = apt ? (apt.status || 'Live Queue') : 'LIVE SYNC';
+    if (sEl) sEl.textContent = reason;
+    if (oEl) oEl.textContent = `Patient ${pName} (${pid}) • BP 120/80 mmHg, HR 76 bpm, SpO2 98%.`;
+    if (aEl) aEl.textContent = `Active Evaluation: ${reason}`;
+    if (pEl) pEl.textContent = 'Review clinical history, issue digital Rx, and mark checkup completed when done.';
+    if (box) {
+        box.innerHTML = `
+            <div class="transcript-bubble doc"><strong>Doctor:</strong> "Hello ${pName}, I have opened your file (${pid}). Let's review: ${reason}."</div>
+            <div class="transcript-bubble pat"><strong>${pName}:</strong> "Thank you doctor, I am ready to discuss my symptoms."</div>
+        `;
+    }
+    if (sessListEl) sessListEl.innerHTML = '<span style="color:#64748b;">No saved consult notes yet for this patient — click Save Consult Note to store.</span>';
+}
+
+async function saveTelehealthSession(markCompleted) {
+    const pid = (document.getElementById('th-patient-select') && document.getElementById('th-patient-select').value) || getSignedInPatientId();
+    const box = document.getElementById('th-transcript-box');
+    const transcript = [];
+    if (box) {
+        box.querySelectorAll('.transcript-bubble').forEach(b => {
+            const isPat = b.classList.contains('pat');
+            const raw = b.textContent || '';
+            const idx = raw.indexOf(':');
+            const text = idx >= 0 ? raw.slice(idx + 1).trim().replace(/^"|"$/g, '') : raw.trim();
+            transcript.push({ sender: isPat ? 'Patient' : 'Doctor', text: text });
+        });
+    }
+
+    const payload = {
+        patient_id: pid,
+        patient_name: window.activeClinicalContext.patientName || pid,
+        appointment_id: window.activeClinicalContext.appointmentId || null,
+        doctor_name: 'Dr. Priya Sharma, MD',
+        transcript: transcript,
+        vitals: {
+            hr: (document.getElementById('th-vital-hr') && document.getElementById('th-vital-hr').textContent) || 'HR: 76 BPM',
+            spo2: (document.getElementById('th-vital-spo2') && document.getElementById('th-vital-spo2').textContent) || 'SpO2: 98%',
+            bp: (document.getElementById('th-vital-bp') && document.getElementById('th-vital-bp').textContent) || 'BP: 120/80',
+            temp: (document.getElementById('th-vital-temp') && document.getElementById('th-vital-temp').textContent) || 'Temp: 98.6°F'
+        },
+        soap_s: (document.getElementById('th-soap-s') && document.getElementById('th-soap-s').textContent) || '',
+        soap_o: (document.getElementById('th-soap-o') && document.getElementById('th-soap-o').textContent) || '',
+        soap_a: (document.getElementById('th-soap-a') && document.getElementById('th-soap-a').textContent) || '',
+        soap_p: (document.getElementById('th-soap-p') && document.getElementById('th-soap-p').textContent) || '',
+        mark_completed: !!markCompleted
+    };
+
+    try {
+        const res = await fetch(apiUrl('/api/teleconsult/sessions'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error('Save failed');
+        const data = await res.json();
+        if (data.queue) {
+            window.activeClinicalContext.queueData = data.queue;
+            renderOpdQueueData(data.queue);
+        }
+        await loadTelehealthPatientContext(pid, window.activeClinicalContext.appointmentId);
+        if (typeof loadDoctorOpdQueue === 'function') loadDoctorOpdQueue();
+        playHospitalChime();
+        alert(markCompleted
+            ? `✓ Consultation saved (${data.session.session_id}) and patient's OPD checkup marked COMPLETED on Live OPD Waiting Tracker!`
+            : `✓ Consultation note & transcript saved (${data.session.session_id}).`);
+        if (markCompleted) closeTelemedicineModal();
+    } catch (e) {
+        alert('Could not save consultation session: ' + e.message);
+    }
+}
+window.saveTelehealthSession = saveTelehealthSession;
+
+function openPrescriptionFromTelehealth() {
+    const pid = (document.getElementById('th-patient-select') && document.getElementById('th-patient-select').value) || getSignedInPatientId();
+    const aptId = window.activeClinicalContext.appointmentId;
+    const assessment = (document.getElementById('th-soap-a') && document.getElementById('th-soap-a').textContent) || '';
+    closeTelemedicineModal();
+    openPrescriptionModal(pid, aptId, assessment);
+}
+window.openPrescriptionFromTelehealth = openPrescriptionFromTelehealth;
+
 function closeTelemedicineModal() {
     var modal = document.getElementById('telemedicine-modal');
     if (modal) modal.style.display = 'none';
@@ -10192,7 +10518,6 @@ function closeTelemedicineModal() {
         clearInterval(telehealthTimerInterval);
         telehealthTimerInterval = null;
     }
-    // Stop camera stream if active
     if (telehealthMediaStream) {
         telehealthMediaStream.getTracks().forEach(function(t) { t.stop(); });
         telehealthMediaStream = null;
@@ -10215,27 +10540,6 @@ function closeTelemedicineModal() {
     }
 }
 window.closeTelemedicineModal = closeTelemedicineModal;
-
-function syncTelehealthPatientData() {
-    // Check if patient session exists or case session exists
-    var pName = (document.getElementById('slip-patient-name') && document.getElementById('slip-patient-name').textContent) ||
-                (document.getElementById('dash-patient-name') && document.getElementById('dash-patient-name').textContent.replace('Welcome Back, ', '').replace('Welcome Back!', '')) ||
-                (window.currentActivePatient && window.currentActivePatient.name) || 'Ramesh Kumar';
-    if (!pName || pName === '-' || pName.trim() === '') pName = 'Ramesh Kumar';
-
-    var pipLabel = document.getElementById('th-pip-label');
-    if (pipLabel) pipLabel.textContent = pName.split(' ')[0] + ' (You)';
-
-    // Update vitals with realistic patient values
-    var hrEl = document.getElementById('th-vital-hr');
-    var spo2El = document.getElementById('th-vital-spo2');
-    var bpEl = document.getElementById('th-vital-bp');
-    var tempEl = document.getElementById('th-vital-temp');
-    if (hrEl) hrEl.textContent = 'HR: 74 BPM';
-    if (spo2El) spo2El.textContent = 'SpO2: 98%';
-    if (bpEl) bpEl.textContent = 'BP: 120/80';
-    if (tempEl) tempEl.textContent = 'Temp: 98.6°F';
-}
 
 var telehealthMicMuted = false;
 function toggleTelehealthMic() {
@@ -10277,13 +10581,8 @@ function startTelehealthSpeechRecognition() {
                 generateDoctorConsultResponse(text);
             }
         };
-        telehealthSpeechRec.onerror = function(err) {
-            console.log('Telehealth speech recognition error:', err);
-        };
         telehealthSpeechRec.start();
-    } catch(e) {
-        console.warn('SpeechRecognition failed:', e);
-    }
+    } catch(e) {}
 }
 
 var telehealthCamOff = false;
@@ -10302,54 +10601,26 @@ function toggleTelehealthCam() {
             telehealthMediaStream.getTracks().forEach(function(t) { t.stop(); });
             telehealthMediaStream = null;
         }
-        if (pipVideo) {
-            pipVideo.srcObject = null;
-            pipVideo.style.display = 'none';
-        }
+        if (pipVideo) { pipVideo.srcObject = null; pipVideo.style.display = 'none'; }
         if (pipAvatar) pipAvatar.style.display = 'flex';
-        if (badge) {
-            badge.textContent = 'MUTED';
-            badge.style.background = '#ef4444';
-        }
+        if (badge) { badge.textContent = 'MUTED'; badge.style.background = '#ef4444'; }
     } else {
         if (btn) btn.classList.remove('active-off');
         if (icon) icon.textContent = 'videocam';
-        if (badge) {
-            badge.textContent = 'CONNECTING';
-            badge.style.background = '#f59e0b';
-        }
-        // Try real webcam, fallback to active simulation
+        if (badge) { badge.textContent = 'CONNECTING'; badge.style.background = '#f59e0b'; }
         if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
             navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } })
                 .then(function(stream) {
                     telehealthMediaStream = stream;
-                    if (pipVideo) {
-                        pipVideo.srcObject = stream;
-                        pipVideo.style.display = 'block';
-                    }
+                    if (pipVideo) { pipVideo.srcObject = stream; pipVideo.style.display = 'block'; }
                     if (pipAvatar) pipAvatar.style.display = 'none';
-                    if (badge) {
-                        badge.textContent = 'HD LIVE';
-                        badge.style.background = '#10b981';
-                    }
+                    if (badge) { badge.textContent = 'HD LIVE'; badge.style.background = '#10b981'; }
                 })
-                .catch(function(err) {
-                    console.log('Camera permission or device unavailable, using simulated stream:', err);
+                .catch(function() {
                     if (pipVideo) pipVideo.style.display = 'none';
-                    if (pipAvatar) {
-                        pipAvatar.style.display = 'flex';
-                        pipAvatar.innerHTML = '<span class="material-symbols-outlined" style="font-size: 28px; color: #10b981; animation: pulseRedDot 1.5s infinite;">sensors</span><span style="font-size: 0.62rem; color: #10b981; font-weight: 800; margin-top: 2px;">Simulated Video</span>';
-                    }
-                    if (badge) {
-                        badge.textContent = 'SIMULATED';
-                        badge.style.background = '#0284c7';
-                    }
+                    if (pipAvatar) pipAvatar.style.display = 'flex';
+                    if (badge) { badge.textContent = 'PREVIEW'; badge.style.background = '#0284c7'; }
                 });
-        } else {
-            if (badge) {
-                badge.textContent = 'ACTIVE';
-                badge.style.background = '#10b981';
-            }
         }
     }
 }
@@ -10359,16 +10630,16 @@ function toggleTelehealthScreen() {
     if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
         navigator.mediaDevices.getDisplayMedia({ video: true })
             .then(function(screenStream) {
-                alert("Screen Sharing Active: Sharing screen with Dr. Priya Sharma.");
+                addTelehealthMessage('Doctor', 'Started live screen sharing during consultation.');
                 screenStream.getVideoTracks()[0].onended = function() {
-                    console.log("Screen share ended.");
+                    console.log('Screen share ended.');
                 };
             })
-            .catch(function(err) {
-                alert("Diagnostic Telemetry & Lab Report shared securely with Dr. Priya Sharma.");
+            .catch(function() {
+                addTelehealthMessage('Doctor', 'Shared patient lab report & clinical chart in consultation view.');
             });
     } else {
-        alert("Diagnostic Telemetry & Lab Report shared securely with Dr. Priya Sharma.");
+        addTelehealthMessage('Doctor', 'Shared patient lab report & clinical chart in consultation view.');
     }
 }
 window.toggleTelehealthScreen = toggleTelehealthScreen;
@@ -10378,7 +10649,6 @@ function sendTelehealthMessage() {
     if (!input || !input.value || input.value.trim() === '') return;
     var msg = input.value.trim();
     input.value = '';
-
     addTelehealthMessage('Patient', msg);
     generateDoctorConsultResponse(msg);
 }
@@ -10389,127 +10659,257 @@ function addTelehealthMessage(sender, text) {
     if (!box) return;
     var bubble = document.createElement('div');
     bubble.className = 'transcript-bubble ' + (sender === 'Patient' ? 'pat' : 'doc');
-    bubble.innerHTML = '<strong>' + (sender === 'Patient' ? 'Patient:' : 'Dr. Sharma:') + '</strong> "' + text + '"';
+    bubble.innerHTML = '<strong>' + (sender === 'Patient' ? (window.activeClinicalContext.patientName || 'Patient') + ':' : 'Doctor:') + '</strong> "' + text + '"';
     box.appendChild(bubble);
     box.scrollTop = box.scrollHeight;
 }
 
 function generateDoctorConsultResponse(userMsg) {
     var lower = userMsg.toLowerCase();
-    var docReply = "Thank you for updating me. I have documented this in your clinical record. We will incorporate this into your treatment plan.";
-    var soapA = "Clinical Review in progress • Symptomatic Assessment.";
-    var soapP = "Prescribed targeted therapeutic regimen, supportive care & hydration. Re-evaluate.";
+    var docReply = "Noted and added to your live consultation record. I will reflect this in your prescription plan.";
+    var soapA = "Active Clinical Consultation — Symptoms Updated.";
+    var soapP = "Supportive care, targeted medications & follow-up check.";
 
-    if (lower.includes('headache') || lower.includes('migraine') || lower.includes('pain') || lower.includes('temple')) {
-        docReply = "The symptoms are consistent with an acute cephalic flare. Avoid bright monitor glare, stay well hydrated, and continue Sumatriptan 50mg SOS with Paracetamol 650mg TDS.";
-        soapA = "Acute Migraine without Aura (G43.0) • Unilateral cephalalgia.";
-        soapP = "Sumatriptan 50mg SOS, Paracetamol 650mg TDS, hydration >2.5L, dim room rest. Review in 7 days.";
-    } else if (lower.includes('chest') || lower.includes('heart') || lower.includes('breath')) {
-        docReply = "Chest discomfort must always be taken with priority. I am noting normal vitals, but please remain seated. I am reviewing cardiac parameters.";
-        soapA = "Atypical Chest Discomfort • Rule out Ischemic Etiology (R07.9).";
-        soapP = "Stat ECG, cardiac biomarkers review, Tab Aspirin 75mg, Tab Atorvastatin 20mg. Triage to ICU if worsening.";
-    } else if (lower.includes('fever') || lower.includes('temperature') || lower.includes('cold') || lower.includes('cough')) {
-        docReply = "For viral febrile illness, maintain bed rest, monitor temperature every 4 hours, and take Paracetamol 650mg after food.";
-        soapA = "Acute Febrile Illness • Suspected Viral Infection (R50.9).";
-        soapP = "Paracetamol 650mg TDS, oral rehydration therapy, CBC review. Follow up if fever >102°F persists.";
-    } else if (lower.includes('sugar') || lower.includes('diabetes') || lower.includes('glucose')) {
-        docReply = "Your glycemic management will be adjusted. Continue Metformin 500mg with breakfast and avoid high-glycemic carbohydrates.";
-        soapA = "Type 2 Diabetes Mellitus • Glycemic Optimization (E11.9).";
-        soapP = "Metformin 500mg BD with meals, fasting blood glucose log, dietary fiber >30g/day.";
+    if (lower.includes('headache') || lower.includes('migraine') || lower.includes('pain')) {
+        docReply = "Noted headache flare. Avoid bright screens, hydrate well, and take Sumatriptan 50mg SOS or Paracetamol 650mg after food.";
+        soapA = "Acute Migraine without Aura (G43.0).";
+        soapP = "Sumatriptan 50mg SOS, Paracetamol 650mg TDS, hydration >2.5L. Review in 7 days.";
+    } else if (lower.includes('chest') || lower.includes('breath')) {
+        docReply = "Chest symptoms are high priority — remain seated and get an immediate ECG and cardiac evaluation.";
+        soapA = "Chest Discomfort — Rule out Cardiac Etiology (R07.9).";
+        soapP = "Urgent ECG, cardiac panel, urgent in-person ER review if worsening.";
+    } else if (lower.includes('fever') || lower.includes('cough') || lower.includes('cold')) {
+        docReply = "Monitor temperature every 4 hours, keep hydrated with ORS, and take Paracetamol 650mg after food.";
+        soapA = "Acute Febrile / Viral Illness (R50.9).";
+        soapP = "Paracetamol 650mg TDS, hydration, CBC monitoring.";
     }
 
     setTimeout(function() {
-        addTelehealthMessage('Dr. Sharma', docReply);
+        addTelehealthMessage('Doctor', docReply);
         var sEl = document.getElementById('th-soap-s');
         var aEl = document.getElementById('th-soap-a');
         var pEl = document.getElementById('th-soap-p');
         if (sEl) sEl.textContent = userMsg;
         if (aEl) aEl.textContent = soapA;
         if (pEl) pEl.textContent = soapP;
-    }, 700);
+    }, 450);
 }
 
 
-// 2. OFFICIAL NMC-COMPLIANT DIGITAL PRESCRIPTION & PHARMACY HUB
+// 2. OFFICIAL DATABASE-LINKED DIGITAL PRESCRIPTION & PHARMACY HUB
 var RX_PRESETS = {
     migraine: {
         diagnosis: "Acute Migraine without Aura (G43.0)",
         meds: [
-            { num: 1, name: "Tab. Sumatriptan (Suminat) 50mg", sub: "5-HT1 Receptor Agonist", dose: "1 Tablet", freq: "⚡ SOS (At onset)", food: "After Food", dur: "5 Days (Max 2/day)" },
-            { num: 2, name: "Tab. Paracetamol (Dolo) 650mg", sub: "Analgesic / Antipyretic", dose: "1 Tablet", freq: "🌅 1 - ☀️ 1 - 🌙 1 (TDS)", food: "After Food", dur: "3 Days" },
-            { num: 3, name: "Tab. Pantoprazole (Pan-40) 40mg", sub: "Proton Pump Inhibitor (Gastroprotection)", dose: "1 Tablet", freq: "🌅 1 - ☀️ 0 - 🌙 0 (OD)", food: "Before Breakfast", dur: "5 Days" },
-            { num: 4, name: "Tab. Propranolol (Inderal) 40mg", sub: "Migraine Prophylaxis", dose: "1 Tablet", freq: "🌅 0 - ☀️ 0 - 🌙 1 (HS)", food: "After Dinner", dur: "14 Days" }
+            { num: 1, name: "Tab. Sumatriptan (Suminat) 50mg", sub: "5-HT1 Receptor Agonist", dose: "1 Tablet", freq: "SOS (At onset)", food: "After Food", dur: "5 Days" },
+            { num: 2, name: "Tab. Paracetamol (Dolo) 650mg", sub: "Analgesic / Antipyretic", dose: "1 Tablet", freq: "1 - 1 - 1 (TDS)", food: "After Food", dur: "3 Days" },
+            { num: 3, name: "Tab. Pantoprazole (Pan-40) 40mg", sub: "Gastroprotection", dose: "1 Tablet", freq: "1 - 0 - 0 (OD)", food: "Before Breakfast", dur: "5 Days" }
         ]
     },
     cardiac: {
-        diagnosis: "Essential Hypertension & Cardiovascular Prophylaxis (I10)",
+        diagnosis: "Essential Hypertension & Cardioprotection (I10)",
         meds: [
-            { num: 1, name: "Tab. Telmisartan 40mg", sub: "Angiotensin II Receptor Blocker (ARB)", dose: "1 Tablet", freq: "🌅 1 - ☀️ 0 - 🌙 0 (OD)", food: "Morning After Breakfast", dur: "30 Days" },
-            { num: 2, name: "Tab. Amlodipine 5mg", sub: "Calcium Channel Blocker (CCB)", dose: "1 Tablet", freq: "🌅 1 - ☀️ 0 - 🌙 0 (OD)", food: "Morning", dur: "30 Days" },
-            { num: 3, name: "Tab. Atorvastatin 20mg", sub: "Lipid-Lowering Statin", dose: "1 Tablet", freq: "🌅 0 - ☀️ 0 - 🌙 1 (HS)", food: "After Dinner", dur: "30 Days" },
-            { num: 4, name: "Tab. Ecosprin 75mg", sub: "Antiplatelet Cardioprotection", dose: "1 Tablet", freq: "🌅 0 - ☀️ 1 - 🌙 0 (After Lunch)", food: "After Food", dur: "30 Days" }
+            { num: 1, name: "Tab. Telmisartan 40mg", sub: "ARB Antihypertensive", dose: "1 Tablet", freq: "1 - 0 - 0 (OD)", food: "After Breakfast", dur: "30 Days" },
+            { num: 2, name: "Tab. Atorvastatin 20mg", sub: "Lipid-Lowering Statin", dose: "1 Tablet", freq: "0 - 0 - 1 (HS)", food: "After Dinner", dur: "30 Days" },
+            { num: 3, name: "Tab. Ecosprin 75mg", sub: "Antiplatelet", dose: "1 Tablet", freq: "0 - 1 - 0 (OD)", food: "After Lunch", dur: "30 Days" }
         ]
     },
     diabetes: {
-        diagnosis: "Type 2 Diabetes Mellitus with Metabolic Control (E11.9)",
+        diagnosis: "Type 2 Diabetes Mellitus (E11.9)",
         meds: [
-            { num: 1, name: "Tab. Metformin 500mg SR", sub: "Biguanide Glycemic Regulator", dose: "1 Tablet", freq: "🌅 1 - ☀️ 0 - 🌙 1 (BD)", food: "With Meals", dur: "30 Days" },
-            { num: 2, name: "Tab. Glimepiride 1mg", sub: "Sulfonylurea Insulin Secretagogue", dose: "1 Tablet", freq: "🌅 1 - ☀️ 0 - 🌙 0 (OD)", food: "Before Breakfast", dur: "30 Days" },
-            { num: 3, name: "Tab. Pantoprazole 40mg", sub: "Gastroprotective Antacid", dose: "1 Tablet", freq: "🌅 1 - ☀️ 0 - 🌙 0 (OD)", food: "Before Breakfast", dur: "15 Days" }
+            { num: 1, name: "Tab. Metformin 500mg SR", sub: "Glycemic Regulator", dose: "1 Tablet", freq: "1 - 0 - 1 (BD)", food: "With Meals", dur: "30 Days" },
+            { num: 2, name: "Tab. Glimepiride 1mg", sub: "Sulfonylurea", dose: "1 Tablet", freq: "1 - 0 - 0 (OD)", food: "Before Breakfast", dur: "30 Days" }
         ]
     },
     respiratory: {
-        diagnosis: "Acute Bronchitis & Reactive Airway Disorder (J20.9)",
+        diagnosis: "Acute Bronchitis & Airway Support (J20.9)",
         meds: [
-            { num: 1, name: "Tab. Amoxicillin-Clavulanate 625mg", sub: "Broad Spectrum Antibiotic", dose: "1 Tablet", freq: "🌅 1 - ☀️ 0 - 🌙 1 (BD)", food: "After Food", dur: "5 Days" },
-            { num: 2, name: "Tab. Montelukast 10mg + Levocetirizine 5mg", sub: "Antihistamine & Leukotriene Antagonist", dose: "1 Tablet", freq: "🌅 0 - ☀️ 0 - 🌙 1 (HS)", food: "At Bedtime", dur: "10 Days" },
-            { num: 3, name: "Syr. Ambroxol + Guaifenesin 100ml", sub: "Mucolytic & Expectorant", dose: "10 ml", freq: "🌅 1 - ☀️ 1 - 🌙 1 (TDS)", food: "After Meals", dur: "5 Days" },
-            { num: 4, name: "Inhaler Budesonide-Formoterol 200/6mcg", sub: "Inhaled Corticosteroid / LABA", dose: "2 Puffs", freq: "🌅 1 - ☀️ 0 - 🌙 1 (BD)", food: "Rinse mouth after use", dur: "14 Days" }
+            { num: 1, name: "Tab. Amoxicillin-Clavulanate 625mg", sub: "Antibiotic", dose: "1 Tablet", freq: "1 - 0 - 1 (BD)", food: "After Food", dur: "5 Days" },
+            { num: 2, name: "Tab. Montelukast 10mg + Levocetirizine 5mg", sub: "Airway Anti-inflammatory", dose: "1 Tablet", freq: "0 - 0 - 1 (HS)", food: "At Bedtime", dur: "10 Days" },
+            { num: 3, name: "Syr. Ambroxol + Guaifenesin", sub: "Mucolytic", dose: "10 ml", freq: "1 - 1 - 1 (TDS)", food: "After Meals", dur: "5 Days" }
         ]
     },
     fever: {
-        diagnosis: "Acute Viral Pyrexia with Body Malaise (R50.9)",
+        diagnosis: "Acute Viral Pyrexia (R50.9)",
         meds: [
-            { num: 1, name: "Tab. Paracetamol 650mg (Dolo)", sub: "Antipyretic & Analgesic", dose: "1 Tablet", freq: "🌅 1 - ☀️ 1 - 🌙 1 (TDS)", food: "After Food", dur: "3 Days" },
-            { num: 2, name: "Tab. Vitamin C 500mg (Limcee)", sub: "Antioxidant Immune Support", dose: "1 Tablet", freq: "🌅 1 - ☀️ 0 - 🌙 0 (OD)", food: "After Breakfast (Chewable)", dur: "10 Days" },
-            { num: 3, name: "Tab. Zincovit (Multivitamin + Zinc)", sub: "Micronutrient Supplement", dose: "1 Tablet", freq: "🌅 0 - ☀️ 1 - 🌙 0 (OD)", food: "After Lunch", dur: "15 Days" },
-            { num: 4, name: "Sachet Electral ORS 21.8g", sub: "Electrolyte Fluid Rehydration", dose: "1 Sachet in 1L water", freq: "⚡ As needed (Ad lib)", food: "Throughout Day", dur: "3 Days" }
+            { num: 1, name: "Tab. Paracetamol 650mg (Dolo)", sub: "Antipyretic", dose: "1 Tablet", freq: "1 - 1 - 1 (TDS)", food: "After Food", dur: "3 Days" },
+            { num: 2, name: "Tab. Vitamin C 500mg + Zinc", sub: "Immune Support", dose: "1 Tablet", freq: "1 - 0 - 0 (OD)", food: "After Breakfast", dur: "10 Days" },
+            { num: 3, name: "Sachet Electral ORS", sub: "Rehydration", dose: "1 Sachet in 1L", freq: "As needed", food: "Throughout Day", dur: "3 Days" }
         ]
     }
 };
 
-function openPrescriptionModal() {
+async function openPrescriptionModal(optPatientId, optAptId, optDiagnosis) {
     var modal = document.getElementById('prescription-modal');
     if (!modal) return;
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
 
-    // Format current date
     var dateEl = document.getElementById('rx-date');
-    if (dateEl) {
-        var today = new Date();
-        var opts = { day: '2-digit', month: 'short', year: 'numeric' };
-        dateEl.textContent = today.toLocaleDateString('en-GB', opts);
-    }
+    if (dateEl) dateEl.textContent = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
-    // Populate patient name from session if available
-    var nameEl = document.getElementById('rx-patient-name');
-    var metaEl = document.getElementById('rx-patient-id-gen');
-    var slipName = document.getElementById('slip-patient-name');
-    var slipId = document.getElementById('slip-patient-id');
-    var slipAgeGender = document.getElementById('slip-age-gender');
-    var dashName = document.getElementById('dash-patient-name');
-
-    if (dashName && dashName.textContent && dashName.textContent !== 'Welcome Back!') {
-        if (nameEl) nameEl.textContent = dashName.textContent.replace('Welcome Back, ', '').replace('Welcome Back!', '');
-    } else if (slipName && slipName.textContent && slipName.textContent !== '-') {
-        if (nameEl) nameEl.textContent = slipName.textContent;
-    }
-    if (slipId && slipId.textContent && slipAgeGender && slipAgeGender.textContent !== '-') {
-        if (metaEl) metaEl.textContent = slipId.textContent + ' • ' + slipAgeGender.textContent;
-    }
+    await ensureInterlinkedPatientsAndQueue();
+    const pid = optPatientId || getSignedInPatientId();
+    window.activeClinicalContext.patientId = pid;
+    if (optAptId !== undefined) window.activeClinicalContext.appointmentId = optAptId;
+    populateClinicalPatientSelect('rx-patient-select', pid);
+    await loadRxForPatient(pid, optAptId, optDiagnosis);
 }
 window.openPrescriptionModal = openPrescriptionModal;
+
+function onRxPatientChange(pid) {
+    window.activeClinicalContext.patientId = pid;
+    window.activeClinicalContext.appointmentId = null;
+    loadRxForPatient(pid, null, null);
+}
+window.onRxPatientChange = onRxPatientChange;
+
+async function loadRxForPatient(pid, optAptId, optDiagnosis) {
+    const queueList = (window.activeClinicalContext.queueData && window.activeClinicalContext.queueData.queue) || [];
+    const apt = (optAptId && queueList.find(q => q.appointment_id === optAptId)) || queueList.find(q => q.patient_id === pid) || null;
+    const pat = (allPatients || []).find(p => p.patient_id === pid) || null;
+
+    const pName = (apt && apt.full_name) || (pat && pat.name) || pid;
+    const pAge = (apt && apt.age) || (pat && pat.age) || '--';
+    const pGen = (apt && apt.gender) || (pat && pat.gender) || '--';
+    window.activeClinicalContext.patientName = pName;
+    if (apt) window.activeClinicalContext.appointmentId = apt.appointment_id;
+
+    var nameEl = document.getElementById('rx-patient-name');
+    var metaEl = document.getElementById('rx-patient-id-gen');
+    if (nameEl) nameEl.textContent = pName;
+    if (metaEl) metaEl.textContent = `${pid} • ${pAge}Y / ${pGen}`;
+
+    try {
+        const res = await fetch(apiUrl('/api/prescriptions?patient_id=' + encodeURIComponent(pid)));
+        const list = res.ok ? await res.json() : [];
+        window.activeClinicalContext.prescriptions = list;
+        const histEl = document.getElementById('rx-saved-history-list');
+        if (histEl) {
+            if (list.length === 0) {
+                histEl.innerHTML = `<span style="color: #64748b;">No saved prescriptions yet for ${pName}. Pick a preset or edit table &amp; click Save Rx.</span>`;
+            } else {
+                histEl.innerHTML = list.map((r, i) => `
+                    <button type="button" class="rx-preset-chip ${i === 0 && !optDiagnosis ? 'active' : ''}" onclick="renderSavedRxOnSlip('${r.rx_id}')">
+                        ✓ ${r.rx_id} (${(r.diagnosis || '').slice(0, 22)})
+                    </button>
+                `).join('');
+            }
+        }
+        if (list.length > 0 && !optDiagnosis) {
+            renderSavedRxObject(list[0]);
+            return;
+        }
+    } catch (e) {}
+
+    var badge = document.getElementById('rx-token-badge');
+    if (badge) badge.textContent = 'DRAFT (UNSAVED)';
+    var diagEl = document.getElementById('rx-diagnosis');
+    if (diagEl) diagEl.textContent = optDiagnosis || (apt && apt.reason_for_visit) || 'General Clinical Consultation';
+}
+
+function renderSavedRxOnSlip(rxId) {
+    const list = window.activeClinicalContext.prescriptions || [];
+    const found = list.find(r => r.rx_id === rxId);
+    if (found) renderSavedRxObject(found);
+}
+window.renderSavedRxOnSlip = renderSavedRxOnSlip;
+
+function renderSavedRxObject(rx) {
+    var badge = document.getElementById('rx-token-badge');
+    if (badge) badge.textContent = rx.rx_id || 'SAVED';
+    var nameEl = document.getElementById('rx-patient-name');
+    if (nameEl && rx.patient_name) nameEl.textContent = rx.patient_name;
+    var diagEl = document.getElementById('rx-diagnosis');
+    if (diagEl) diagEl.textContent = rx.diagnosis || '';
+    var dateEl = document.getElementById('rx-date');
+    if (dateEl && rx.created_at) dateEl.textContent = new Date(rx.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    renderRxMedicinesTable(rx.medicines || []);
+}
+
+function renderRxMedicinesTable(meds) {
+    var tbody = document.getElementById('rx-med-tbody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    (meds || []).forEach(function(m, idx) {
+        var tr = document.createElement('tr');
+        tr.innerHTML =
+            '<td>' + (m.num || idx + 1) + '</td>' +
+            '<td contenteditable="true"><strong>' + (m.name || '') + '</strong><br><span style="font-size: 0.70rem; color: #64748b;">' + (m.sub || '') + '</span></td>' +
+            '<td contenteditable="true">' + (m.dose || '1 Tablet') + '</td>' +
+            '<td contenteditable="true"><span class="rx-schedule-pill">' + (m.freq || 'OD') + '</span></td>' +
+            '<td contenteditable="true">' + (m.food || 'After Food') + '</td>' +
+            '<td contenteditable="true">' + (m.dur || '5 Days') + '</td>';
+        tbody.appendChild(tr);
+    });
+}
+
+function addCustomRxMedicineRow() {
+    var tbody = document.getElementById('rx-med-tbody');
+    if (!tbody) return;
+    var nextIdx = tbody.querySelectorAll('tr').length + 1;
+    var tr = document.createElement('tr');
+    tr.innerHTML =
+        '<td>' + nextIdx + '</td>' +
+        '<td contenteditable="true"><strong>Tab. New Medicine</strong><br><span style="font-size: 0.70rem; color: #64748b;">Tap text to edit medicine</span></td>' +
+        '<td contenteditable="true">1 Tablet</td>' +
+        '<td contenteditable="true"><span class="rx-schedule-pill">1 - 0 - 1 (BD)</span></td>' +
+        '<td contenteditable="true">After Food</td>' +
+        '<td contenteditable="true">5 Days</td>';
+    tbody.appendChild(tr);
+}
+window.addCustomRxMedicineRow = addCustomRxMedicineRow;
+
+async function savePrescriptionToServer(markCompleted) {
+    const pid = (document.getElementById('rx-patient-select') && document.getElementById('rx-patient-select').value) || getSignedInPatientId();
+    const diag = (document.getElementById('rx-diagnosis') && document.getElementById('rx-diagnosis').textContent.trim()) || 'General Clinical Assessment';
+    const meds = [];
+    document.querySelectorAll('#rx-med-tbody tr').forEach((row, idx) => {
+        const cells = row.querySelectorAll('td');
+        const strong = row.querySelector('strong');
+        const sub = row.querySelector('span');
+        meds.push({
+            num: idx + 1,
+            name: strong ? strong.textContent.trim() : (cells[1] ? cells[1].textContent.trim() : 'Medication'),
+            sub: (sub && !sub.classList.contains('rx-schedule-pill')) ? sub.textContent.trim() : '',
+            dose: cells[2] ? cells[2].textContent.trim() : '1 Tablet',
+            freq: cells[3] ? cells[3].textContent.trim() : 'OD',
+            food: cells[4] ? cells[4].textContent.trim() : 'After Food',
+            dur: cells[5] ? cells[5].textContent.trim() : '5 Days'
+        });
+    });
+
+    try {
+        const res = await fetch(apiUrl('/api/prescriptions'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                patient_id: pid,
+                patient_name: window.activeClinicalContext.patientName || pid,
+                appointment_id: window.activeClinicalContext.appointmentId || null,
+                doctor_name: 'Dr. Priya Sharma, MD',
+                diagnosis: diag,
+                medicines: meds,
+                mark_completed: !!markCompleted
+            })
+        });
+        if (!res.ok) throw new Error('Save Rx failed');
+        const data = await res.json();
+        if (data.queue) {
+            window.activeClinicalContext.queueData = data.queue;
+            renderOpdQueueData(data.queue);
+        }
+        await loadRxForPatient(pid, window.activeClinicalContext.appointmentId, null);
+        if (typeof loadDoctorOpdQueue === 'function') loadDoctorOpdQueue();
+        playHospitalChime();
+        alert(markCompleted
+            ? `✓ Saved Prescription ${data.prescription.rx_id} and marked checkup COMPLETED on Live OPD Waiting Tracker!`
+            : `✓ Prescription ${data.prescription.rx_id} saved to ${window.activeClinicalContext.patientName}'s digital records!`);
+    } catch (e) {
+        alert('Could not save prescription: ' + e.message);
+    }
+}
+window.savePrescriptionToServer = savePrescriptionToServer;
 
 function closePrescriptionModal() {
     var modal = document.getElementById('prescription-modal');
@@ -10521,76 +10921,32 @@ window.closePrescriptionModal = closePrescriptionModal;
 function applyRxPreset(presetKey) {
     var preset = RX_PRESETS[presetKey];
     if (!preset) return;
-
-    // Highlight active chip
-    var chips = document.querySelectorAll('.rx-preset-chip');
-    chips.forEach(function(c) { c.classList.remove('active'); });
+    document.querySelectorAll('.rx-preset-chip').forEach(function(c) { c.classList.remove('active'); });
     var activeChip = document.getElementById('rx-chip-' + presetKey);
     if (activeChip) activeChip.classList.add('active');
-
-    // Update diagnosis
     var diagEl = document.getElementById('rx-diagnosis');
     if (diagEl) diagEl.textContent = preset.diagnosis;
-
-    // Update table rows
-    var tbody = document.getElementById('rx-med-tbody');
-    if (!tbody) return;
-    tbody.innerHTML = '';
-
-    preset.meds.forEach(function(m) {
-        var tr = document.createElement('tr');
-        tr.innerHTML = 
-            '<td>' + m.num + '</td>' +
-            '<td><strong>' + m.name + '</strong><br><span style="font-size: 0.70rem; color: #64748b;">' + m.sub + '</span></td>' +
-            '<td>' + m.dose + '</td>' +
-            '<td><span class="rx-schedule-pill">' + m.freq + '</span></td>' +
-            '<td>' + m.food + '</td>' +
-            '<td>' + m.dur + '</td>';
-        tbody.appendChild(tr);
-    });
+    var badge = document.getElementById('rx-token-badge');
+    if (badge) badge.textContent = 'DRAFT (UNSAVED)';
+    renderRxMedicinesTable(preset.meds);
 }
 window.applyRxPreset = applyRxPreset;
 
-function printPrescriptionSlip() {
-    window.print();
-}
+function printPrescriptionSlip() { window.print(); }
 window.printPrescriptionSlip = printPrescriptionSlip;
 
 function sharePrescriptionWhatsApp() {
-    var patientName = document.getElementById('rx-patient-name') ? document.getElementById('rx-patient-name').textContent : 'Ramesh Kumar';
-    var rxDate = document.getElementById('rx-date') ? document.getElementById('rx-date').textContent : '16-Nov-2026';
-    var diagnosis = document.getElementById('rx-diagnosis') ? document.getElementById('rx-diagnosis').textContent : 'Acute Migraine (G43.0)';
-
-    // Gather medicines from the live rendered table
+    var patientName = document.getElementById('rx-patient-name') ? document.getElementById('rx-patient-name').textContent : 'Patient';
+    var rxDate = document.getElementById('rx-date') ? document.getElementById('rx-date').textContent : '';
+    var diagnosis = document.getElementById('rx-diagnosis') ? document.getElementById('rx-diagnosis').textContent : '';
     var medLines = "";
-    var rows = document.querySelectorAll('#rx-med-tbody tr');
-    if (rows && rows.length > 0) {
-        rows.forEach(function(row, idx) {
-            var strong = row.querySelector('strong');
-            var medName = strong ? strong.textContent : ("Medicine " + (idx + 1));
-            var cells = row.querySelectorAll('td');
-            var freq = cells.length >= 4 ? cells[3].textContent.trim() : "As directed";
-            var dur = cells.length >= 6 ? cells[5].textContent.trim() : "";
-            medLines += (idx + 1) + ". " + medName + " - " + freq + " (" + dur + ")\n";
-        });
-    } else {
-        medLines = "1. Tab Sumatriptan 50mg - 1 Tab SOS\n2. Tab Paracetamol 650mg - 1 Tab TDS\n";
-    }
-
-    var origin = window.location.origin || "https://medlens-ai-v3ru.onrender.com";
-    var msg = "*AVENQRA APEX MULTISPECIALTY HOSPITAL - OFFICIAL DIGITAL PRESCRIPTION*\n" +
-        "-----------------------------------------\n" +
-        "Patient: " + patientName + "\n" +
-        "Date: " + rxDate + "\n" +
-        "Doctor: Dr. Priya Sharma, MD (NMC/2018/049182)\n" +
-        "Provisional Diagnosis: " + diagnosis + "\n\n" +
-        "PRESCRIBED MEDICATIONS:\n" + medLines + "\n" +
-        "Verify Authenticity & Download Official Slip: " + origin + "/#prescription\n" +
-        "-----------------------------------------\n" +
-        "Digitally authenticated via ABDM / NMC Health Protocol.";
-
-    var encoded = encodeURIComponent(msg);
-    window.open("https://api.whatsapp.com/send?text=" + encoded, '_blank');
+    document.querySelectorAll('#rx-med-tbody tr').forEach(function(row, idx) {
+        var strong = row.querySelector('strong');
+        var cells = row.querySelectorAll('td');
+        medLines += (idx + 1) + ". " + (strong ? strong.textContent : 'Medicine') + " - " + (cells[3] ? cells[3].textContent.trim() : '') + " (" + (cells[5] ? cells[5].textContent.trim() : '') + ")\n";
+    });
+    var msg = "*AVENQRA HOSPITAL - DIGITAL PRESCRIPTION*\nPatient: " + patientName + "\nDate: " + rxDate + "\nDiagnosis: " + diagnosis + "\n\nMEDICATIONS:\n" + medLines;
+    window.open("https://api.whatsapp.com/send?text=" + encodeURIComponent(msg), '_blank');
 }
 window.sharePrescriptionWhatsApp = sharePrescriptionWhatsApp;
 
@@ -10599,37 +10955,26 @@ function schedulePillReminders() {
         Notification.requestPermission();
     }
     try {
-        localStorage.setItem('avenqra_pill_reminders', JSON.stringify({
-            active: true,
-            configuredAt: new Date().toISOString(),
-            schedule: [
-                { time: "08:00 AM", slot: "Morning (After Breakfast)" },
-                { time: "01:00 PM", slot: "Afternoon (After Lunch)" },
-                { time: "09:00 PM", slot: "Night (Before Bed)" }
-            ]
-        }));
+        localStorage.setItem('avenqra_pill_reminders', JSON.stringify({ active: true, configuredAt: new Date().toISOString() }));
     } catch(e){}
     playHospitalChime();
-    alert("✓ 3 Daily Medication Reminders Configured Successfully!\n\n• Morning Dose: 08:00 AM\n• Afternoon Dose: 01:00 PM\n• Night Dose: 09:00 PM\n\nReminders are active on this device under your Avenqra Patient Care schedule.");
+    alert("✓ 3 Daily Medication Reminders Configured Successfully (08:00 AM / 01:00 PM / 09:00 PM).");
 }
 window.schedulePillReminders = schedulePillReminders;
 
 
-// 3. LIVE OPD TOKEN QUEUE & HOSPITAL SIGNAGE BOARD
-var opdTokens = {
-    '101': { current: 14, next1: 15, next2: 16, prefix: 'A', doc: 'Dr. Priya Sharma', dept: 'General Medicine' },
-    '104': { current: 8,  next1: 9,  next2: 10, prefix: 'C', doc: 'Dr. Rajiv Menon', dept: 'Cardiology' },
-    '202': { current: 5,  next1: 6,  next2: 7,  prefix: 'N', doc: 'Dr. Sunita Rao', dept: 'Neurology' },
-    '305': { current: 11, next1: 12, next2: 13, prefix: 'P', doc: 'Dr. Anand Verma', dept: 'Pediatrics' }
-};
+// 3. LIVE DATABASE-LINKED OPD WAITING TRACKER (SYNCED WITH DOCTOR DESK)
+var opdQueuePollInterval = null;
 
-function openOpdQueueBoardModal() {
+async function openOpdQueueBoardModal() {
     var modal = document.getElementById('opd-queue-modal');
     if (!modal) return;
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
-    // Play hospital chime on board launch
+    await refreshLiveOpdQueue();
     playHospitalChime();
+    if (opdQueuePollInterval) clearInterval(opdQueuePollInterval);
+    opdQueuePollInterval = setInterval(refreshLiveOpdQueue, 6000);
 }
 window.openOpdQueueBoardModal = openOpdQueueBoardModal;
 
@@ -10637,82 +10982,181 @@ function closeOpdQueueBoardModal() {
     var modal = document.getElementById('opd-queue-modal');
     if (modal) modal.style.display = 'none';
     document.body.style.overflow = '';
+    if (opdQueuePollInterval) {
+        clearInterval(opdQueuePollInterval);
+        opdQueuePollInterval = null;
+    }
 }
 window.closeOpdQueueBoardModal = closeOpdQueueBoardModal;
 
-function callNextOpdToken(roomNum, doctorName, department) {
-    var room = opdTokens[roomNum];
-    if (!room) return;
-
-    room.current = room.next1;
-    room.next1 = room.next2;
-    room.next2 = room.next2 + 1;
-
-    var curTok = '#' + room.prefix + '-' + String(room.current).padStart(2, '0');
-    var n1Tok = '#' + room.prefix + '-' + String(room.next1).padStart(2, '0');
-    var n2Tok = '#' + room.prefix + '-' + String(room.next2).padStart(2, '0');
-
-    // Update Room Card UI
-    var tokEl = document.getElementById('opd-token-' + roomNum);
-    var n1El = document.getElementById('opd-next1-' + roomNum);
-    var n2El = document.getElementById('opd-next2-' + roomNum);
-    if (tokEl) tokEl.textContent = curTok;
-    if (n1El) n1El.textContent = 'Next: ' + n1Tok;
-    if (n2El) n2El.textContent = 'Next: ' + n2Tok;
-
-    // Pulse card animation
-    var card = document.getElementById('room-card-' + roomNum);
-    if (card) {
-        card.classList.add('opd-pulse-active');
-        setTimeout(function() { card.classList.remove('opd-pulse-active'); }, 3000);
+async function refreshLiveOpdQueue() {
+    try {
+        const pid = getSignedInPatientId();
+        const res = await fetch(apiUrl('/api/opd/queue?patient_id=' + encodeURIComponent(pid)));
+        if (!res.ok) return;
+        const data = await res.json();
+        window.activeClinicalContext.queueData = data;
+        renderOpdQueueData(data);
+    } catch (e) {
+        console.warn('OPD Queue refresh warning:', e);
     }
+}
+window.refreshLiveOpdQueue = refreshLiveOpdQueue;
 
-    // Update Top Ticker
-    var ticker = document.getElementById('opd-ticker-text');
-    var tickerBanner = document.getElementById('opd-ticker-banner');
-    var announcement = "Now Calling: Token " + curTok + " to Consultation Room " + roomNum + " (" + department + " • " + doctorName + ")";
-    if (ticker) ticker.textContent = announcement;
-    if (tickerBanner) {
-        tickerBanner.style.background = 'rgba(239, 68, 68, 0.25)';
-        setTimeout(function() { tickerBanner.style.background = ''; }, 2500);
-    }
+function renderOpdQueueData(data) {
+    if (!data || !data.rooms) return;
+    const tickerEl = document.getElementById('opd-ticker-text');
+    if (tickerEl && data.ticker) tickerEl.textContent = data.ticker;
 
-    // Play chime sound
-    playHospitalChime();
+    ['101', '104', '202', '305'].forEach(rNum => {
+        const room = data.rooms[rNum];
+        if (!room) return;
+        const tokEl = document.getElementById('opd-token-' + rNum);
+        const n1El = document.getElementById('opd-next1-' + rNum);
+        const n2El = document.getElementById('opd-next2-' + rNum);
 
-    // Text to Speech Announcement
-    if ('speechSynthesis' in window) {
-        try {
-            window.speechSynthesis.cancel();
-            var spokenToken = "Token " + room.prefix + " " + room.current;
-            var utter = new SpeechSynthesisUtterance(spokenToken + ", please proceed to Room " + roomNum + ", " + department);
-            utter.rate = 0.95;
-            utter.pitch = 1.05;
-            window.speechSynthesis.speak(utter);
-        } catch(e) {
-            console.warn("SpeechSynthesis error:", e);
+        if (tokEl) {
+            if (room.now_serving) {
+                tokEl.innerHTML = `${room.now_serving.token_number} <span style="display:block;font-size:0.74rem;font-weight:700;color:#e2e8f0;">${room.now_serving.full_name}</span>`;
+            } else if (room.completed_count > 0 && room.waiting_count === 0) {
+                tokEl.innerHTML = `<span style="font-size:0.95rem;color:#4ade80;">✓ Done (${room.completed_count})</span>`;
+            } else {
+                tokEl.textContent = 'Open';
+            }
         }
+        const w = room.waiting || [];
+        if (n1El) n1El.textContent = w[0] ? `Next: ${w[0].token_number} (${w[0].full_name.split(' ')[0]})` : `Completed Today: ${room.completed_count}`;
+        if (n2El) n2El.textContent = w[1] ? `Next: ${w[1].token_number} (${w[1].full_name.split(' ')[0]})` : (w.length > 0 ? `${room.completed_count} Completed` : 'No Wait');
+    });
+
+    const bannerEl = document.getElementById('opd-my-status-banner');
+    if (bannerEl) {
+        const ps = data.patient_status;
+        if (ps) {
+            const stLow = (ps.status || '').toLowerCase();
+            if (stLow === 'completed') {
+                bannerEl.style.display = 'flex';
+                bannerEl.style.background = 'rgba(22, 163, 74, 0.20)';
+                bannerEl.style.borderColor = 'rgba(74, 222, 128, 0.55)';
+                bannerEl.innerHTML = `
+                    <div><strong>✓ Checkup Completed for ${ps.full_name} (${ps.token_number})!</strong> Your doctor marked today's consultation complete in ${ps.department}.</div>
+                    <button type="button" class="btn-primary" style="background:#16a34a;padding:5px 12px;font-size:0.76rem;" onclick="closeOpdQueueBoardModal(); openPrescriptionModal('${ps.patient_id}', '${ps.appointment_id}');">℞ View My Digital Prescription</button>
+                `;
+            } else if (stLow.includes('consult')) {
+                bannerEl.style.display = 'flex';
+                bannerEl.style.background = 'rgba(2, 132, 199, 0.22)';
+                bannerEl.style.borderColor = 'rgba(56, 189, 248, 0.55)';
+                bannerEl.innerHTML = `<div><strong>🩺 Now Serving ${ps.full_name} (${ps.token_number})</strong> in Room ${ps.room_number} (${ps.doctor_name}).</div>`;
+            } else {
+                bannerEl.style.display = 'flex';
+                bannerEl.style.background = 'rgba(245, 158, 11, 0.16)';
+                bannerEl.style.borderColor = 'rgba(251, 191, 36, 0.45)';
+                bannerEl.innerHTML = `<div><strong>⏳ ${ps.full_name} (${ps.token_number}):</strong> Waiting for Room ${ps.room_number} (${ps.department}${ps.queue_position ? ' • Queue #' + ps.queue_position : ''}).</div>`;
+            }
+        } else {
+            bannerEl.style.display = 'none';
+        }
+    }
+
+    const pillsEl = document.getElementById('opd-queue-summary-pills');
+    const c = data.counts || { waiting: 0, in_consultation: 0, completed: 0 };
+    if (pillsEl) {
+        pillsEl.innerHTML = `
+            <span style="background:rgba(56,189,248,0.18);color:#7dd3fc;padding:3px 9px;border-radius:999px;">Serving: ${c.in_consultation}</span>
+            <span style="background:rgba(251,191,36,0.18);color:#fde68a;padding:3px 9px;border-radius:999px;">Waiting: ${c.waiting}</span>
+            <span style="background:rgba(74,222,128,0.18);color:#86efac;padding:3px 9px;border-radius:999px;">✓ Completed: ${c.completed}</span>
+        `;
+    }
+
+    const rowsEl = document.getElementById('opd-live-status-rows');
+    if (rowsEl) {
+        const isHospitalMode = (window.AVENQRA_PORTAL_MODE === 'hospital') || document.body.classList.contains('portal-hospital');
+        rowsEl.innerHTML = (data.queue || []).map(item => {
+            const stLow = (item.status || '').toLowerCase();
+            const isComp = stLow === 'completed';
+            const isServ = stLow.includes('consult');
+            const badgeBg = isComp ? '#166534' : (isServ ? '#0369a1' : '#92400e');
+            const badgeText = isComp ? '✓ Checkup Completed' : (isServ ? '● In Consultation' : '⏳ Waiting');
+            return `
+                <div style="background:#0f172a;border:1px solid ${isComp ? '#166534' : '#1e293b'};border-radius:10px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <div style="min-width:0;">
+                        <div style="font-size:0.82rem;font-weight:800;color:#f8fafc;">${item.token_number} &bull; ${item.full_name}</div>
+                        <div style="font-size:0.72rem;color:#94a3b8;">Room ${item.room_number} (${item.department})</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                        <span style="background:${badgeBg};color:#fff;padding:3px 8px;border-radius:999px;font-size:0.70rem;font-weight:800;">${badgeText}</span>
+                        ${isHospitalMode && !isComp ? `<button type="button" onclick="doctorSetAppointmentStatus('${item.appointment_id}', 'Completed')" style="background:#16a34a;color:#fff;border:none;border-radius:6px;padding:3px 7px;font-size:0.70rem;font-weight:700;cursor:pointer;" title="Complete checkup">✓</button>` : ''}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+}
+
+async function callNextOpdToken(roomNum, doctorName, department) {
+    try {
+        const res = await fetch(apiUrl('/api/opd/call-next'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ room_number: String(roomNum) })
+        });
+        if (!res.ok) throw new Error('Call next failed');
+        const data = await res.json();
+        if (data.queue) {
+            window.activeClinicalContext.queueData = data.queue;
+            renderOpdQueueData(data.queue);
+        }
+        if (typeof loadDoctorOpdQueue === 'function') loadDoctorOpdQueue();
+
+        var card = document.getElementById('room-card-' + roomNum);
+        if (card) {
+            card.classList.add('opd-pulse-active');
+            setTimeout(function() { card.classList.remove('opd-pulse-active'); }, 3000);
+        }
+        playHospitalChime();
+
+        if ('speechSynthesis' in window && data.called) {
+            try {
+                window.speechSynthesis.cancel();
+                var utter = new SpeechSynthesisUtterance(
+                    `Token ${data.called.token_number}, ${data.called.full_name}, please proceed to Room ${roomNum}`
+                );
+                utter.rate = 0.95;
+                window.speechSynthesis.speak(utter);
+            } catch (e) {}
+        }
+    } catch (e) {
+        alert('Could not advance room queue: ' + e.message);
     }
 }
 window.callNextOpdToken = callNextOpdToken;
 
-function issueWalkInOpdToken() {
+async function issueWalkInOpdToken() {
     var nameInput = document.getElementById('opd-new-patient-name');
     var roomSelect = document.getElementById('opd-new-room');
     var pName = (nameInput && nameInput.value.trim()) || "Walk-In Patient";
     var roomNum = (roomSelect && roomSelect.value) || "101";
 
-    var room = opdTokens[roomNum];
-    if (!room) return;
-
-    var issuedNumber = room.next2 + 1;
-    room.next2 = issuedNumber;
-    var issuedTok = '#' + room.prefix + '-' + String(issuedNumber).padStart(2, '0');
-
-    if (nameInput) nameInput.value = '';
-
-    playHospitalChime();
-    alert("✓ OPD TOKEN ISSUED SUCCESSFULLY\n\nPatient: " + pName + "\nToken Number: " + issuedTok + "\nDepartment: " + room.dept + " (Room " + roomNum + ")\nAttending Doctor: " + room.doc + "\n\nPlease be seated in the Outpatient Waiting Lounge. Your token will be broadcast on the signage board.");
+    try {
+        const res = await fetch(apiUrl('/api/opd/walk-in'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ patient_name: pName, room_number: String(roomNum) })
+        });
+        if (!res.ok) throw new Error('Walk-in token creation failed');
+        const data = await res.json();
+        if (nameInput) nameInput.value = '';
+        if (data.queue) {
+            window.activeClinicalContext.queueData = data.queue;
+            renderOpdQueueData(data.queue);
+        }
+        if (typeof loadDoctorOpdQueue === 'function') loadDoctorOpdQueue();
+        playHospitalChime();
+        const apt = data.appointment || {};
+        alert(`✓ OPD TOKEN SAVED & ISSUED\n\nPatient: ${apt.full_name} (${apt.patient_id})\nToken: ${apt.token_number}\nRoom: ${apt.room_number} (${apt.department})`);
+    } catch (e) {
+        alert('Could not issue walk-in token: ' + e.message);
+    }
 }
 window.issueWalkInOpdToken = issueWalkInOpdToken;
 
@@ -10720,56 +11164,33 @@ function toggleOpdFullscreen() {
     var modal = document.getElementById('opd-queue-modal');
     if (!modal) return;
     if (!document.fullscreenElement) {
-        if (modal.requestFullscreen) {
-            modal.requestFullscreen();
-        } else if (modal.webkitRequestFullscreen) {
-            modal.webkitRequestFullscreen();
-        }
-    } else {
-        if (document.exitFullscreen) {
-            document.exitFullscreen();
-        }
+        if (modal.requestFullscreen) modal.requestFullscreen();
+        else if (modal.webkitRequestFullscreen) modal.webkitRequestFullscreen();
+    } else if (document.exitFullscreen) {
+        document.exitFullscreen();
     }
 }
 window.toggleOpdFullscreen = toggleOpdFullscreen;
 
-
-// Native Web Audio API Hospital Announcement Chime (Zero Network Latency)
 function playHospitalChime() {
     try {
         var AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
         var ctx = new AudioCtx();
-
-        // Dual-tone chime: Tone 1 (523.25 Hz - C5) followed by Tone 2 (659.25 Hz - E5)
         var now = ctx.currentTime;
-
-        // First Bell Note (C5)
-        var osc1 = ctx.createOscillator();
-        var gain1 = ctx.createGain();
-        osc1.type = 'sine';
-        osc1.frequency.setValueAtTime(523.25, now);
-        gain1.gain.setValueAtTime(0.25, now);
-        gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
-        osc1.connect(gain1);
-        gain1.connect(ctx.destination);
-        osc1.start(now);
-        osc1.stop(now + 0.6);
-
-        // Second Bell Note (E5)
-        var osc2 = ctx.createOscillator();
-        var gain2 = ctx.createGain();
-        osc2.type = 'sine';
-        osc2.frequency.setValueAtTime(659.25, now + 0.28);
-        gain2.gain.setValueAtTime(0.28, now + 0.28);
-        gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
-        osc2.connect(gain2);
-        gain2.connect(ctx.destination);
-        osc2.start(now + 0.28);
-        osc2.stop(now + 0.95);
-    } catch (e) {
-        console.warn("Web Audio chime unavailable:", e);
-    }
+        [[523.25, 0, 0.25], [659.25, 0.28, 0.28]].forEach(([freq, delay, vol]) => {
+            var osc = ctx.createOscillator();
+            var gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + delay);
+            gain.gain.setValueAtTime(vol, now + delay);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.6);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + delay);
+            osc.stop(now + delay + 0.65);
+        });
+    } catch (e) {}
 }
 window.playHospitalChime = playHospitalChime;
 
