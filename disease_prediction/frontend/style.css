@@ -14193,3 +14193,97 @@ body.portal-hospital .top-navbar {
         padding: 14px !important;
     }
 }
+
+/* ============================================================================
+   HOSPITAL PORTAL ONBOARDING STEPS & 1-CLICK DEMO PILLS
+============================================================================ */
+.hospital-onboarding-steps {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 18px 0;
+}
+
+.hosp-step-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 999px;
+    padding: 5px 12px 5px 6px;
+    font-size: 0.78rem;
+    color: #334155;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.hosp-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #0284c7;
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 800;
+}
+
+.hosp-step-sep {
+    color: #64748b;
+    font-weight: 700;
+    font-size: 0.85rem;
+}
+
+.hero-demo-quick-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 6px;
+}
+
+.hero-demo-quick-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #cbd5e1;
+    margin-right: 2px;
+}
+
+.hero-demo-pill-btn {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(186, 230, 253, 0.45);
+    color: #e0f2fe;
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.15s ease;
+    min-height: 30px;
+}
+
+.hero-demo-pill-btn:hover {
+    background: rgba(56, 189, 248, 0.25);
+    color: #ffffff;
+    transform: translateY(-1px);
+}
+
+@media (max-width: 640px) {
+    .hospital-onboarding-steps {
+        gap: 6px;
+    }
+    .hosp-step-sep {
+        display: none;
+    }
+    .hosp-step-pill {
+        font-size: 0.74rem;
+        padding: 5px 10px 5px 6px;
+    }
+    .hero-demo-pill-btn {
+        min-height: 38px;
+        flex: 1 1 auto;
+    }
+}

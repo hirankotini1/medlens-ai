@@ -9654,8 +9654,8 @@ function debounce(fn, delayMs = 250) {
 // Interactive Dashboard Role Filter (Strict Role Isolation & Dynamic Visibility)
 function filterHomeRoleView(role) {
     const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
-    if (!role) role = (portalMode === 'hospital') ? 'doctors' : 'patients';
-    if (portalMode === 'hospital' && role === 'patients') role = 'doctors';
+    if (!role) role = (portalMode === 'hospital') ? 'all' : 'patients';
+    if (portalMode === 'hospital' && role === 'patients') role = 'all';
     if (portalMode === 'patient' && role !== 'patients') role = 'patients';
 
     document.querySelectorAll('.role-filter-btn').forEach(b => b.classList.remove('active'));
@@ -9667,8 +9667,9 @@ function filterHomeRoleView(role) {
 
     const hints = {
         'patients': 'Showing patient-centered health tools: symptom assessment, report translation, personal records & appointment booking.',
-        'doctors': 'Showing physician clinical decision-support: clinical triage console, document intelligence, ML sandbox & symptoms assistant.',
-        'staff': 'Showing hospital operations: 4-role staff operations hub, live bed inventory, OPD reception & inpatient billing.'
+        'all': 'Showing every hospital workspace below — click a tab above to narrow by Doctor or Hospital Staff tasks.',
+        'doctors': 'Showing tools for doctors & clinicians: review waiting patients, check lab reports, screen disease risks, and assess symptoms.',
+        'staff': 'Showing tools for hospital staff: check in patients, manage waiting queues, track clean beds, run lab orders, and print bills.'
     };
     if (hint && hints[role]) {
         hint.textContent = hints[role];
@@ -9676,7 +9677,7 @@ function filterHomeRoleView(role) {
 
     cards.forEach(card => {
         const cardRole = (card.getAttribute('data-role') || '').trim();
-        if (cardRole === role || cardRole.split(' ').includes(role)) {
+        if ((portalMode === 'hospital' && role === 'all') || cardRole === role || cardRole.split(' ').includes(role)) {
             card.classList.remove('role-card-visible');
             void card.offsetWidth; // trigger reflow for smooth animation
             card.classList.add('role-card-visible');
@@ -9694,13 +9695,35 @@ function filterHomeRoleView(role) {
 }
 window.filterHomeRoleView = filterHomeRoleView;
 
+/** Fill demo doctor credentials and trigger login from hero or doctor desk gate. */
+function quickDemoDoctorLogin(username, password, source = 'hero') {
+    if (source === 'admin') {
+        const uEl = document.getElementById('admin-user-input');
+        const pEl = document.getElementById('admin-pass-input');
+        const submitBtn = document.getElementById('admin-login-submit-btn');
+        if (uEl) uEl.value = username || 'admin';
+        if (pEl) pEl.value = password || 'admin123';
+        if (submitBtn) submitBtn.click();
+        return;
+    }
+    const hu = document.getElementById('hero-doc-user');
+    const hp = document.getElementById('hero-doc-pass');
+    if (hu) hu.value = username || 'admin';
+    if (hp) hp.value = password || 'admin123';
+    if (typeof handleHeroDoctorLogin === 'function') {
+        handleHeroDoctorLogin();
+    }
+}
+window.quickDemoDoctorLogin = quickDemoDoctorLogin;
+
 // Auto-initialize role filter on load
 window.addEventListener('DOMContentLoaded', () => {
     const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
     try {
         if (portalMode === 'hospital') {
-            const savedRole = sessionStorage.getItem('avenqra_hospital_role_filter') || 'doctors';
-            filterHomeRoleView(savedRole === 'patients' ? 'doctors' : savedRole);
+            const defaultHospitalRole = document.getElementById('rf-btn-all') ? 'all' : 'doctors';
+            const savedRole = sessionStorage.getItem('avenqra_hospital_role_filter') || defaultHospitalRole;
+            filterHomeRoleView(savedRole === 'patients' ? defaultHospitalRole : savedRole);
         } else if (portalMode === 'patient') {
             filterHomeRoleView('patients');
         } else {
@@ -9708,7 +9731,8 @@ window.addEventListener('DOMContentLoaded', () => {
             filterHomeRoleView(savedRole);
         }
     } catch (e) {
-        filterHomeRoleView(portalMode === 'hospital' ? 'doctors' : 'patients');
+        const defaultHospitalRole = document.getElementById('rf-btn-all') ? 'all' : 'doctors';
+        filterHomeRoleView(portalMode === 'hospital' ? defaultHospitalRole : 'patients');
     }
 });
 
