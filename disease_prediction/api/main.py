@@ -2338,18 +2338,26 @@ async def whatsapp_webhook (request :Request ):
 if os .path .exists (FRONTEND_DIR ):
     @app.get("/product", include_in_schema=False)
     def serve_product_page():
-        from fastapi.responses import FileResponse
         return FileResponse(os.path.join(FRONTEND_DIR, "product.html"))
 
     @app.get("/patient", include_in_schema=False)
     @app.get("/patient/", include_in_schema=False)
     @app.get("/patient.html", include_in_schema=False)
+    def serve_patient_portal_website():
+        return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
+
     @app.get("/hospital", include_in_schema=False)
     @app.get("/hospital/", include_in_schema=False)
     @app.get("/hospital.html", include_in_schema=False)
-    def redirect_legacy_portal_routes():
-        from fastapi.responses import RedirectResponse
-        return RedirectResponse(url="/", status_code=302)
+    @app.get("/doctor", include_in_schema=False)
+    @app.get("/doctor/", include_in_schema=False)
+    @app.get("/staff", include_in_schema=False)
+    @app.get("/staff/", include_in_schema=False)
+    def serve_hospital_clinical_website():
+        hospital_path = os.path.join(FRONTEND_DIR, "hospital.html")
+        if os.path.exists(hospital_path):
+            return FileResponse(hospital_path)
+        return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
 
     app .mount ("/",StaticFiles (directory =FRONTEND_DIR ,html =True ),name ="frontend")
 

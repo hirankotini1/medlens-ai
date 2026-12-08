@@ -686,8 +686,20 @@ window.openFeatureInNewTab = openFeatureInNewTab;
 
 function switchView(viewName) {
     closeMobileNavDrawer();
+
+    const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
+    if (portalMode === 'patient' && (viewName === 'admin' || viewName === 'operations')) {
+        window.location.href = '/hospital?view=' + encodeURIComponent(viewName);
+        return;
+    }
+    if (portalMode === 'hospital' && (viewName === 'patient' || viewName === 'voice-case-taking' || viewName === 'case-taking')) {
+        window.location.href = '/?view=' + encodeURIComponent(viewName);
+        return;
+    }
+
+    const storageKey = portalMode === 'hospital' ? 'avenqra_hospital_view' : (portalMode === 'patient' ? 'avenqra_patient_view' : 'nexus_active_view');
     try {
-        sessionStorage.setItem('nexus_active_view', viewName);
+        sessionStorage.setItem(storageKey, viewName);
     } catch (e) {}
 
     // Update browser title and meta description dynamically based on active clinical portal / view
@@ -754,25 +766,33 @@ function switchView(viewName) {
         }
     } else if (viewName === 'admin') {
         if (typeof updateDoctorGreeting === 'function') updateDoctorGreeting();
+        const adminLoginBox = document.getElementById('admin-login-box');
+        const adminDashBox = document.getElementById('admin-dashboard-box');
         if (currentAuth.role === 'admin' && currentAuth.token) {
-            document.getElementById('admin-login-box').style.display = 'none';
-            document.getElementById('admin-dashboard-box').style.display = 'block';
+            if (adminLoginBox) adminLoginBox.style.display = 'none';
+            if (adminDashBox) adminDashBox.style.display = 'block';
             loadAdminData();
         } else {
-            document.getElementById('admin-login-box').style.display = 'block';
-            document.getElementById('admin-dashboard-box').style.display = 'none';
+            if (adminLoginBox) adminLoginBox.style.display = 'block';
+            if (adminDashBox) adminDashBox.style.display = 'none';
         }
     } else if (viewName === 'patient') {
+        const patLoginCont = document.getElementById('patient-login-container');
+        const patDashCont = document.getElementById('patient-dashboard-container');
         if (currentAuth.role === 'patient' && currentAuth.token && currentAuth.patientId) {
-            document.getElementById('patient-login-container').style.display = 'none';
-            document.getElementById('patient-dashboard-container').style.display = 'block';
+            if (patLoginCont) patLoginCont.style.display = 'none';
+            if (patDashCont) patDashCont.style.display = 'block';
             if (currentAuth.patientName) {
-                document.getElementById('dash-patient-name').innerText = `Welcome, ${currentAuth.patientName}`;
-                document.getElementById('dash-patient-meta').innerHTML = `
-                    Patient ID: <strong>${currentAuth.patientId}</strong> &bull; 
-                    Age: <strong>${currentAuth.patientAge || '—'} Yrs</strong> &bull; 
-                    Gender: <strong>${currentAuth.patientGender || '—'}</strong>
-                `;
+                const dashNameEl = document.getElementById('dash-patient-name');
+                const dashMetaEl = document.getElementById('dash-patient-meta');
+                if (dashNameEl) dashNameEl.innerText = `Welcome, ${currentAuth.patientName}`;
+                if (dashMetaEl) {
+                    dashMetaEl.innerHTML = `
+                        Patient ID: <strong>${currentAuth.patientId}</strong> &bull; 
+                        Age: <strong>${currentAuth.patientAge || '—'} Yrs</strong> &bull; 
+                        Gender: <strong>${currentAuth.patientGender || '—'}</strong>
+                    `;
+                }
             }
             fetchAndRenderPatientReports();
             loadPatientTimeline(currentAuth.patientId, currentAuth.token);
@@ -780,8 +800,8 @@ function switchView(viewName) {
             loadPatientReportedIssues(currentAuth.patientId);
             loadPatientAppointments(currentAuth.patientId);
         } else {
-            document.getElementById('patient-login-container').style.display = 'block';
-            document.getElementById('patient-dashboard-container').style.display = 'none';
+            if (patLoginCont) patLoginCont.style.display = 'block';
+            if (patDashCont) patDashCont.style.display = 'none';
             loadPublicPatients();
         }
     } else if (viewName === 'sandbox') {
@@ -1143,15 +1163,21 @@ async function handlePatientLogin() {
 
         saveSessionAuth();
 
-        document.getElementById('patient-login-container').style.display = 'none';
-        document.getElementById('patient-dashboard-container').style.display = 'block';
+        const patLoginCont = document.getElementById('patient-login-container');
+        const patDashCont = document.getElementById('patient-dashboard-container');
+        if (patLoginCont) patLoginCont.style.display = 'none';
+        if (patDashCont) patDashCont.style.display = 'block';
 
-        document.getElementById('dash-patient-name').innerText = `Welcome, ${data.patient.name}`;
-        document.getElementById('dash-patient-meta').innerHTML = `
-            Patient ID: <strong>${data.patient.patient_id}</strong> &bull; 
-            Age: <strong>${data.patient.age} Yrs</strong> &bull; 
-            Gender: <strong>${data.patient.gender}</strong>
-        `;
+        const dashName = document.getElementById('dash-patient-name');
+        const dashMeta = document.getElementById('dash-patient-meta');
+        if (dashName) dashName.innerText = `Welcome, ${data.patient.name}`;
+        if (dashMeta) {
+            dashMeta.innerHTML = `
+                Patient ID: <strong>${data.patient.patient_id}</strong> &bull; 
+                Age: <strong>${data.patient.age} Yrs</strong> &bull; 
+                Gender: <strong>${data.patient.gender}</strong>
+            `;
+        }
 
         fetchAndRenderPatientReports();
         loadPatientTimeline(data.patient.patient_id, data.token);
@@ -1172,15 +1198,21 @@ async function handlePatientLogin() {
                 currentAuth.patientGender = demoPatient.gender;
                 saveSessionAuth();
 
-                document.getElementById('patient-login-container').style.display = 'none';
-                document.getElementById('patient-dashboard-container').style.display = 'block';
+                const pLogin = document.getElementById('patient-login-container');
+                const pDash = document.getElementById('patient-dashboard-container');
+                if (pLogin) pLogin.style.display = 'none';
+                if (pDash) pDash.style.display = 'block';
 
-                document.getElementById('dash-patient-name').innerText = `Welcome, ${demoPatient.name}`;
-                document.getElementById('dash-patient-meta').innerHTML = `
-                    Patient ID: <strong>${demoPatient.patient_id}</strong> &bull; 
-                    Age: <strong>${demoPatient.age} Yrs</strong> &bull; 
-                    Gender: <strong>${demoPatient.gender}</strong>
-                `;
+                const dName = document.getElementById('dash-patient-name');
+                const dMeta = document.getElementById('dash-patient-meta');
+                if (dName) dName.innerText = `Welcome, ${demoPatient.name}`;
+                if (dMeta) {
+                    dMeta.innerHTML = `
+                        Patient ID: <strong>${demoPatient.patient_id}</strong> &bull; 
+                        Age: <strong>${demoPatient.age} Yrs</strong> &bull; 
+                        Gender: <strong>${demoPatient.gender}</strong>
+                    `;
+                }
                 fetchAndRenderPatientReports();
                 return;
             }
@@ -1207,8 +1239,10 @@ function handlePatientLogout() {
     if (pRem) pRem.innerText = '0';
     const pFin = document.getElementById('pstat-finalized-reports');
     if (pFin) pFin.innerText = '0';
-    document.getElementById('patient-login-container').style.display = 'block';
-    document.getElementById('patient-dashboard-container').style.display = 'none';
+    const patLoginCont = document.getElementById('patient-login-container');
+    const patDashCont = document.getElementById('patient-dashboard-container');
+    if (patLoginCont) patLoginCont.style.display = 'block';
+    if (patDashCont) patDashCont.style.display = 'none';
     loadPublicPatients();
 }
 
@@ -2263,9 +2297,9 @@ function renderMLAnalysisCard(reportId, pred) {
 
 
 async function handleAdminLogin(e) {
-    e.preventDefault();
-    const u = document.getElementById('admin-user-input').value.trim();
-    const p = document.getElementById('admin-pass-input').value;
+    if (e) e.preventDefault();
+    const u = document.getElementById('admin-user-input')?.value?.trim();
+    const p = document.getElementById('admin-pass-input')?.value || '';
 
     try {
         const res = await fetch(apiUrl('/api/auth/login'), {
@@ -2273,13 +2307,15 @@ async function handleAdminLogin(e) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username: u, password: p })
         });
-        if (!res.ok) throw new Error("Invalid admin credentials.");
+        if (!res.ok) throw new Error("Invalid clinical staff/doctor credentials.");
         const data = await res.json();
         currentAuth.role = 'admin';
         currentAuth.token = data.token;
         saveSessionAuth();
-        document.getElementById('admin-login-box').style.display = 'none';
-        document.getElementById('admin-dashboard-box').style.display = 'block';
+        const loginBox = document.getElementById('admin-login-box');
+        const dashBox = document.getElementById('admin-dashboard-box');
+        if (loginBox) loginBox.style.display = 'none';
+        if (dashBox) dashBox.style.display = 'block';
         loadAdminData();
     } catch (err) {
         if (err.name === 'TypeError' || (err.message && err.message.includes('fetch'))) {
@@ -2292,12 +2328,39 @@ async function handleAdminLogin(e) {
     }
 }
 
+async function handleHeroDoctorLogin() {
+    const u = document.getElementById('hero-doc-user')?.value?.trim() || 'admin';
+    const p = document.getElementById('hero-doc-pass')?.value || '';
+    if (!u || !p) {
+        if (typeof showToast === 'function') showToast("Please enter both Doctor Username and Password.", "warning");
+        else alert("Please enter both Doctor Username and Password.");
+        return;
+    }
+    const adminUser = document.getElementById('admin-user-input');
+    const adminPass = document.getElementById('admin-pass-input');
+    if (adminUser) adminUser.value = u;
+    if (adminPass) adminPass.value = p;
+    switchView('admin');
+    await handleAdminLogin(null);
+}
+window.handleHeroDoctorLogin = handleHeroDoctorLogin;
+
+function quickLaunchStaffRole(username, password) {
+    switchView('operations');
+    if (typeof fillStaffDemo === 'function') {
+        fillStaffDemo(username, password || 'Staff@2026');
+    }
+}
+window.quickLaunchStaffRole = quickLaunchStaffRole;
+
 function handleAdminLogout() {
     currentAuth.role = null;
     currentAuth.token = null;
     clearSessionAuth();
-    document.getElementById('admin-login-box').style.display = 'block';
-    document.getElementById('admin-dashboard-box').style.display = 'none';
+    const loginBox = document.getElementById('admin-login-box');
+    const dashBox = document.getElementById('admin-dashboard-box');
+    if (loginBox) loginBox.style.display = 'block';
+    if (dashBox) dashBox.style.display = 'none';
 }
 
 function switchAdminSubtab(subtab) {
@@ -5108,7 +5171,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     
     // Auto-detect if opened with ?view=admin or hash #admin in new tab
     const urlParams = new URLSearchParams(window.location.search);
-    const requestedView = urlParams.get('view') || window.location.hash.replace('#', '') || sessionStorage.getItem('nexus_active_view') || 'home';
+    const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
+    const storageKey = portalMode === 'hospital' ? 'avenqra_hospital_view' : (portalMode === 'patient' ? 'avenqra_patient_view' : 'nexus_active_view');
+    const requestedView = urlParams.get('view') || window.location.hash.replace('#', '') || sessionStorage.getItem(storageKey) || 'home';
     switchView(requestedView);
     
     setupSandboxDragDrop();
@@ -9578,7 +9643,11 @@ function debounce(fn, delayMs = 250) {
 
 // Interactive Dashboard Role Filter (Strict Role Isolation & Dynamic Visibility)
 function filterHomeRoleView(role) {
-    if (!role) role = 'patients';
+    const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
+    if (!role) role = (portalMode === 'hospital') ? 'doctors' : 'patients';
+    if (portalMode === 'hospital' && role === 'patients') role = 'doctors';
+    if (portalMode === 'patient' && role !== 'patients') role = 'patients';
+
     document.querySelectorAll('.role-filter-btn').forEach(b => b.classList.remove('active'));
     const btn = document.getElementById(`rf-btn-${role}`);
     if (btn) btn.classList.add('active');
@@ -9609,18 +9678,27 @@ function filterHomeRoleView(role) {
     });
 
     try {
-        sessionStorage.setItem('medlens_active_role_filter', role);
+        const filterKey = portalMode === 'hospital' ? 'avenqra_hospital_role_filter' : 'medlens_active_role_filter';
+        sessionStorage.setItem(filterKey, role);
     } catch (e) {}
 }
 window.filterHomeRoleView = filterHomeRoleView;
 
 // Auto-initialize role filter on load
 window.addEventListener('DOMContentLoaded', () => {
+    const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
     try {
-        const savedRole = sessionStorage.getItem('medlens_active_role_filter') || 'patients';
-        filterHomeRoleView(savedRole);
+        if (portalMode === 'hospital') {
+            const savedRole = sessionStorage.getItem('avenqra_hospital_role_filter') || 'doctors';
+            filterHomeRoleView(savedRole === 'patients' ? 'doctors' : savedRole);
+        } else if (portalMode === 'patient') {
+            filterHomeRoleView('patients');
+        } else {
+            const savedRole = sessionStorage.getItem('medlens_active_role_filter') || 'patients';
+            filterHomeRoleView(savedRole);
+        }
     } catch (e) {
-        filterHomeRoleView('patients');
+        filterHomeRoleView(portalMode === 'hospital' ? 'doctors' : 'patients');
     }
 });
 
@@ -9749,11 +9827,22 @@ function launchDemoScenario(scenarioKey) {
         const patInput = document.getElementById('hero-pat-id') || document.getElementById('login-patient-id');
         const pinInput = document.getElementById('hero-pat-pin') || document.getElementById('login-patient-pin');
         if (patInput) patInput.value = 'PAT-1001';
-        if (pinInput) pinInput.value = '123456';
+        if (pinInput) pinInput.value = 'PIN-1001';
         if (typeof handleHeroPatientLogin === 'function') {
             handleHeroPatientLogin();
         } else if (typeof handlePatientLoginSubmit === 'function') {
             handlePatientLoginSubmit();
+        }
+    } else if (scenarioKey === 'disease_screening') {
+        switchView('sandbox');
+        if (typeof loadMainSandboxPreset === 'function') loadMainSandboxPreset('dengue');
+        if (typeof showToast === 'function') {
+            showToast("Demo Loaded: Dengue Risk Screening biomarkers loaded into ML Sandbox.", "info", 4000);
+        }
+    } else if (scenarioKey === 'symptoms_ai') {
+        switchView('symptoms');
+        if (typeof showToast === 'function') {
+            showToast("Symptoms AI Assistant ready for interactive guidance.", "info", 4000);
         }
     } else if (scenarioKey === 'staff_operations') {
         switchView('operations');
