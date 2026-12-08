@@ -287,9 +287,13 @@ async def security_headers_and_path_defense(request: Request, call_next):
     response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
+_extra_origins = [
+    o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()
+]
 app .add_middleware (
 CORSMiddleware ,
-allow_origin_regex =r"^https?://(localhost|127\.0\.0\.1|.*\.onrender\.com)(:\d+)?$",
+allow_origins =_extra_origins ,
+allow_origin_regex =r"^https?://(localhost|127\.0\.0\.1|.*\.onrender\.com|.*\.vercel\.app|.*\.netlify\.app)(:\d+)?$",
 allow_credentials =True ,
 allow_methods =["*"],
 allow_headers =["*"],

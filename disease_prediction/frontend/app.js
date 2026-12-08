@@ -1,10 +1,18 @@
 
 
-const API_BASE = (window.__MEDLENS_API_URL__ || localStorage.getItem('medlens_api_url') || (
-    (window.location.protocol === 'file:' || (window.location.port !== '8000' && window.location.port !== '' && window.location.hostname === 'localhost'))
-        ? 'http://127.0.0.1:8000'
-        : ''
-));
+const API_BASE = (
+    typeof window.__MEDLENS_API_URL__ === 'string'
+        ? window.__MEDLENS_API_URL__
+        : (localStorage.getItem('medlens_api_url') || (
+            (window.location.protocol === 'file:' || (
+                window.location.port !== '8000' &&
+                window.location.port !== '' &&
+                (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+            ))
+                ? 'http://127.0.0.1:8000'
+                : ''
+        ))
+);
 
 function apiUrl(path) {
     if (!path.startsWith('/')) path = '/' + path;
@@ -689,11 +697,13 @@ function switchView(viewName) {
 
     const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
     if (portalMode === 'patient' && (viewName === 'admin' || viewName === 'operations')) {
-        window.location.href = '/hospital?view=' + encodeURIComponent(viewName);
+        const hospitalBase = window.__HOSPITAL_PORTAL_URL__ || '/hospital';
+        window.location.href = hospitalBase + '?view=' + encodeURIComponent(viewName);
         return;
     }
     if (portalMode === 'hospital' && (viewName === 'patient' || viewName === 'voice-case-taking' || viewName === 'case-taking')) {
-        window.location.href = '/?view=' + encodeURIComponent(viewName);
+        const patientBase = window.__PATIENT_PORTAL_URL__ || '/';
+        window.location.href = patientBase + '?view=' + encodeURIComponent(viewName);
         return;
     }
 
