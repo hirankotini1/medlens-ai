@@ -13848,7 +13848,14 @@ body.portal-hospital .top-navbar {
     border-bottom: 1.5px solid #e2e8f0;
 }
 
-/* Remove floating bottom-right help button on Hospital Portal (moved cleanly to navbar) */
+/* Hide floating help button on desktop across both portals (accessible cleanly in Topbar) */
+@media (min-width: 901px) {
+    .medlens-floating-help {
+        display: none !important;
+    }
+}
+
+/* Remove floating bottom-right help button on Hospital Portal mobile/desktop */
 body.portal-hospital .medlens-floating-help {
     display: none !important;
 }
@@ -13917,23 +13924,36 @@ body.portal-hospital .emergency-btn-secondary {
     border: 1.5px solid #cbd5e1 !important;
 }
 
-body.portal-hospital .ml-hero-section {
+body.portal-hospital .ml-hero-section,
+body.portal-patient .ml-hero-section {
     padding: 26px 28px !important;
     margin-bottom: 24px !important;
 }
 
-body.portal-hospital .ml-hero-title {
-    font-size: clamp(1.75rem, 2.7vw, 2.35rem) !important;
+body.portal-hospital .ml-hero-title,
+body.portal-patient .ml-hero-title {
+    font-size: clamp(1.8rem, 2.7vw, 2.4rem) !important;
     line-height: 1.15 !important;
     margin-bottom: 8px !important;
 }
 
-body.portal-hospital .ml-hero-subtitle {
-    font-size: 0.96rem !important;
+body.portal-hospital .ml-hero-subtitle,
+body.portal-patient .ml-hero-subtitle {
+    font-size: 0.98rem !important;
     color: #475569 !important;
-    font-weight: 500 !important;
+    font-weight: 600 !important;
+    margin-bottom: 12px !important;
+    line-height: 1.45 !important;
+}
+
+body.portal-patient .ml-hero-desc {
+    font-size: 0.90rem !important;
+    line-height: 1.55 !important;
     margin-bottom: 18px !important;
-    line-height: 1.5 !important;
+}
+
+body.portal-patient .ml-hero-buttons {
+    margin-bottom: 16px !important;
 }
 
 /* 2x2 Instant Department Launcher Cards inside Hospital Hero */

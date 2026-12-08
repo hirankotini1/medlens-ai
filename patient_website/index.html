@@ -114,7 +114,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261208_v5">
+    <link rel="stylesheet" href="style.css?v=20261208_v6">
     <script>window.AVENQRA_PORTAL_MODE = "patient";</script>
 </head>
 <body class="portal-patient">
@@ -417,71 +417,54 @@
             <div class="ml-hero-section">
                 <div class="ml-hero-grid">
                     <div>
-                        <div class="hero-badge-row">
+                        <div class="hero-badge-row" style="margin-bottom: 10px;">
                             <div class="ml-tagline">
                                 <span class="material-symbols-outlined">health_and_safety</span>
-                                <span>✦ PERSONAL PATIENT CARE &amp; HEALTH PORTAL</span>
-                            </div>
-                            <div class="live-status-pill">
-                                <span class="live-dot-beacon"></span>
-                                <span>Systems Online &bull; Zero-Wait Care</span>
+                                <span>Personal Patient Care Portal &bull; 22+ Languages</span>
                             </div>
                         </div>
                         <h1 class="ml-hero-title">
                             Avenqra AI
                         </h1>
                         <div class="ml-hero-subtitle">
-                            Personal Healthcare Guidance, Lab Insights &amp; Records for Patients
+                            Clear Symptoms Guidance, Lab Insights &amp; Records in Plain Language
                         </div>
                         <p class="ml-hero-desc">
-                            Navigate your health with clarity and confidence. Check symptoms in your own regional language, translate confusing blood &amp; lab test slips into plain English, screen preventive health risks, book OPD appointments, and access your doctor-verified records anytime.
+                            Check symptoms in your language, translate blood &amp; lab test slips into plain English, book outpatient slots, and unlock doctor-signed records anytime.
                         </p>
                         <div class="ml-hero-buttons">
                             <button type="button" class="ml-btn-primary" onclick="switchView('voice-case-taking')">
                                 <span class="material-symbols-outlined">clinical_notes</span>
-                                <span>CHECK MY SYMPTOMS</span>
+                                <span>Check My Symptoms</span>
                                 <span class="material-symbols-outlined btn-arrow-icon">arrow_forward</span>
                             </button>
                             <button type="button" class="ml-btn-outline" onclick="switchView('analyzer')">
                                 <span class="material-symbols-outlined">biotech</span>
-                                <span>ANALYZE LAB REPORT</span>
+                                <span>Analyze Lab Report</span>
                             </button>
                             <button type="button" class="ml-btn-tertiary" onclick="switchView('sandbox')">
                                 <span class="material-symbols-outlined">query_stats</span>
-                                <span>SCREEN DISEASE RISK</span>
+                                <span>Screen Disease Risk</span>
                             </button>
                         </div>
-                        <div class="clinical-services-bar" id="clinical-services-bar">
-                            <div class="cs-bar-header">
-                                <span class="cs-bar-badge"><span class="material-symbols-outlined">health_metrics</span> Patient Care Cloud Services</span>
-                                <span class="cs-bar-subtitle">Video teleconsultation, live waiting room tracker &amp; verified e-prescriptions</span>
-                            </div>
-                            <div class="cs-bar-grid">
-                                <button type="button" class="cs-tile cs-tile-telehealth" onclick="openTelemedicineModal()" title="Join Virtual Doctor Teleconsultation">
-                                    <div class="cs-tile-icon"><span class="material-symbols-outlined">videocam</span></div>
-                                    <div class="cs-tile-info">
-                                        <div class="cs-tile-title">Virtual Teleconsultation <span class="cs-live-indicator">LIVE</span></div>
-                                        <div class="cs-tile-desc">Video visit with your doctor &amp; notes</div>
-                                    </div>
-                                    <span class="material-symbols-outlined cs-tile-arrow">arrow_forward</span>
-                                </button>
-                                <button type="button" class="cs-tile cs-tile-opd" onclick="openOpdQueueBoardModal()" title="Track Your OPD Waiting Room Queue">
-                                    <div class="cs-tile-icon"><span class="material-symbols-outlined">queue</span></div>
-                                    <div class="cs-tile-info">
-                                        <div class="cs-tile-title">Live OPD Waiting Tracker <span class="cs-badge-green">LIVE</span></div>
-                                        <div class="cs-tile-desc">Track your token &amp; wait times</div>
-                                    </div>
-                                    <span class="material-symbols-outlined cs-tile-arrow">arrow_forward</span>
-                                </button>
-                                <button type="button" class="cs-tile cs-tile-rx" onclick="openPrescriptionModal()" title="View Your Verified Prescriptions &amp; Pill Reminders">
-                                    <div class="cs-tile-icon"><span class="material-symbols-outlined">receipt_long</span></div>
-                                    <div class="cs-tile-info">
-                                        <div class="cs-tile-title">My Digital Prescriptions <span class="cs-badge-blue">ABDM</span></div>
-                                        <div class="cs-tile-desc">Print Rx &bull; WhatsApp &bull; Pill Alerts</div>
-                                    </div>
-                                    <span class="material-symbols-outlined cs-tile-arrow">arrow_forward</span>
-                                </button>
-                            </div>
+                        <div class="hosp-quick-tools-strip" id="clinical-services-bar">
+                            <span class="hosp-qt-label">Quick care tools:</span>
+                            <button type="button" class="hosp-qt-btn" onclick="openTelemedicineModal()" title="Join Virtual Doctor Teleconsultation">
+                                <span class="material-symbols-outlined" style="color: #e11d48;">videocam</span>
+                                <span>Video Consult</span>
+                            </button>
+                            <button type="button" class="hosp-qt-btn" onclick="openOpdQueueBoardModal()" title="Track Your OPD Waiting Room Queue">
+                                <span class="material-symbols-outlined" style="color: #16a34a;">queue</span>
+                                <span>Waiting Queue</span>
+                            </button>
+                            <button type="button" class="hosp-qt-btn" onclick="openPrescriptionModal()" title="View Your Verified Prescriptions">
+                                <span class="material-symbols-outlined" style="color: #0284c7;">receipt_long</span>
+                                <span>My Prescriptions</span>
+                            </button>
+                            <button type="button" class="hosp-qt-btn" onclick="openHelpCenterModal('demos')" title="Try 1-Click Sample Patient Demos">
+                                <span class="material-symbols-outlined" style="color: #4f46e5;">play_circle</span>
+                                <span>Sample Demos</span>
+                            </button>
                         </div>
                         <div class="ml-stats-strip">
                             <div class="ml-stat-item stat-cyan">
@@ -490,15 +473,15 @@
                             </div>
                             <div class="ml-stat-item stat-emerald">
                                 <span class="ml-stat-number">22+</span>
-                                <span class="ml-stat-label">REGIONAL LANGUAGES</span>
+                                <span class="ml-stat-label">INDIAN LANGUAGES</span>
                             </div>
                             <div class="ml-stat-item stat-purple">
-                                <span class="ml-stat-number">5 ML</span>
-                                <span class="ml-stat-label">HEALTH SCREENERS</span>
+                                <span class="ml-stat-number">5 TOOLS</span>
+                                <span class="ml-stat-label">RISK SCREENERS</span>
                             </div>
                             <div class="ml-stat-item stat-amber">
                                 <span class="ml-stat-number">24/7</span>
-                                <span class="ml-stat-label">PATIENT RECORD ACCESS</span>
+                                <span class="ml-stat-label">RECORDS ACCESS</span>
                             </div>
                         </div>
                     </div>
@@ -506,14 +489,14 @@
                     <!-- Right Column: Quick Patient Record Access Card -->
                     <div class="ml-quick-access-card">
                         <div class="card-scanner-laser"></div>
-                        <div class="quick-access-header">
+                        <div class="quick-access-header" style="margin-bottom: 14px;">
                             <div class="security-vault-icon">
                                 <span class="material-symbols-outlined">lock</span>
                                 <div class="vault-beacon-ring"></div>
                             </div>
                             <div>
                                 <h3 class="vault-title">MY HEALTH VAULT</h3>
-                                <div class="vault-subtitle">ACCESS YOUR LAB REPORTS &amp; PRESCRIPTIONS</div>
+                                <div class="vault-subtitle">LAB REPORTS &amp; DOCTOR PRESCRIPTIONS</div>
                             </div>
                         </div>
                         <div class="vault-form">
@@ -527,11 +510,17 @@
                             </div>
                             <button type="button" class="vault-submit-btn" onclick="handleHeroPatientLogin()">
                                 <span class="material-symbols-outlined">lock_open</span>
-                                <span>ACCESS MY HEALTH RECORDS</span>
+                                <span>Access My Health Records</span>
                             </button>
+                            <div class="hero-demo-quick-row">
+                                <span class="hero-demo-quick-label">1-Click Sample:</span>
+                                <button type="button" class="hero-demo-pill-btn" onclick="document.getElementById('hero-pat-id').value='PAT-1001'; document.getElementById('hero-pat-pin').value='PIN-1001'; handleHeroPatientLogin();" title="Sign in as sample patient PAT-1001">
+                                    ⚡ Try Patient (PAT-1001)
+                                </button>
+                            </div>
                             <div class="vault-footer">
-                                <a href="javascript:void(0)" onclick="openPatientRegistrationModal()" class="vault-register-link">NEW PATIENT? BOOK &amp; REGISTER &rarr;</a>
-                                <span class="vault-encryption-badge">🔒 256-BIT ENCRYPTED</span>
+                                <a href="javascript:void(0)" onclick="openPatientRegistrationModal()" class="vault-register-link">New patient? Book &amp; register &rarr;</a>
+                                <span class="vault-encryption-badge">🔒 Private Vault</span>
                             </div>
                         </div>
                     </div>
