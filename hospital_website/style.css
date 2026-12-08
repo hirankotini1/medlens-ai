@@ -13825,3 +13825,371 @@ body.portal-hospital .top-navbar {
     color: #94a3b8;
     margin-top: 2px;
 }
+
+
+/* ==========================================================================
+   COMPREHENSIVE MOBILE OPTIMIZATION SUITE (PATIENT & HOSPITAL WEBSITES)
+   ========================================================================== */
+
+@media (max-width: 900px) {
+    html, body {
+        overflow-x: hidden !important;
+        max-width: 100vw !important;
+    }
+
+    body {
+        padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+
+    main {
+        padding: 12px 12px 24px 12px !important;
+        max-width: 100% !important;
+        overflow-x: hidden !important;
+    }
+
+    .brand-subtitle {
+        font-size: 0.58rem !important;
+    }
+
+    .brand-title {
+        font-size: 1.05rem !important;
+    }
+}
+
+@media (max-width: 768px) {
+    /* Prevent iOS Safari auto-zoom on form fields */
+    input[type="text"],
+    input[type="password"],
+    input[type="email"],
+    input[type="tel"],
+    input[type="number"],
+    input[type="date"],
+    select,
+    textarea {
+        font-size: 16px !important;
+    }
+
+    /* Fix Hero CTA buttons (including .ml-btn-outline & .ml-btn-tertiary) */
+    .ml-hero-buttons {
+        flex-direction: column !important;
+        width: 100% !important;
+        gap: 10px !important;
+    }
+
+    .ml-hero-buttons .ml-btn-primary,
+    .ml-hero-buttons .ml-btn-outline,
+    .ml-hero-buttons .ml-btn-tertiary,
+    .ml-hero-buttons .ml-btn-secondary {
+        width: 100% !important;
+        justify-content: center !important;
+        padding: 13px 16px !important;
+        font-size: 0.88rem !important;
+        min-height: 46px !important;
+    }
+
+    .hero-quick-tour-pill {
+        width: 100% !important;
+        justify-content: center !important;
+        text-align: center !important;
+        white-space: normal !important;
+        line-height: 1.35 !important;
+        border-radius: 14px !important;
+        padding: 10px 14px !important;
+        font-size: 0.78rem !important;
+    }
+
+    /* Integrated Clinical Services Deck mobile polish */
+    .clinical-services-bar {
+        padding: 12px !important;
+        border-radius: 14px !important;
+        margin: 14px 0 !important;
+    }
+
+    .cs-bar-header {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 4px !important;
+    }
+
+    .cs-tile {
+        padding: 11px 12px !important;
+        min-height: 54px !important;
+    }
+
+    .cs-tile-title {
+        font-size: 0.84rem !important;
+    }
+
+    .cs-tile-desc {
+        font-size: 0.72rem !important;
+        white-space: normal !important;
+    }
+
+    /* Quick Actions Grid: prevent 310px minmax overflow on small phones */
+    .ml-actions-grid {
+        grid-template-columns: 1fr !important;
+        gap: 14px !important;
+        margin: 22px 0 !important;
+    }
+
+    .ml-action-card {
+        padding: 18px 16px !important;
+    }
+
+    .ml-search-bar {
+        flex-direction: column !important;
+        gap: 8px !important;
+    }
+
+    .ml-search-bar button {
+        width: 100% !important;
+        min-height: 44px !important;
+    }
+
+    /* Doctor Console PIN Access Card mobile stacking */
+    .admin-pin-access-card {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 10px !important;
+        padding: 14px !important;
+    }
+
+    .admin-pin-access-card .apac-label {
+        white-space: normal !important;
+        font-size: 0.84rem !important;
+    }
+
+    .admin-pin-access-card .apac-input {
+        max-width: 100% !important;
+        width: 100% !important;
+        min-height: 44px !important;
+    }
+
+    .admin-pin-access-card .apac-btn {
+        width: 100% !important;
+        min-height: 44px !important;
+        justify-content: center !important;
+    }
+
+    /* Hospital Hero Quick Access Tabs */
+    .hospital-hero-tab-btn {
+        min-height: 42px !important;
+        font-size: 0.76rem !important;
+        padding: 8px 6px !important;
+    }
+
+    /* KPI Grids */
+    .ml-kpi-grid,
+    .ops-kpi-grid {
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 10px !important;
+    }
+
+    .ml-kpi-card {
+        padding: 14px 12px !important;
+    }
+
+    /* Operations Header & Role Selector Pills */
+    .ops-header-card {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 12px !important;
+        padding: 16px !important;
+    }
+
+    .ops-role-bar,
+    .admin-subtab-bar {
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+        flex-wrap: nowrap !important;
+        padding-bottom: 4px !important;
+    }
+
+    /* Ensure all tables scroll horizontally inside containers without page overflow */
+    .card table,
+    .rx-med-table,
+    .data-table,
+    .ops-table {
+        display: block !important;
+        width: 100% !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+    }
+
+    /* Telehealth Mobile Layout */
+    .telehealth-video-column {
+        border-right: none !important;
+        border-bottom: 1px solid #1e293b !important;
+        padding: 12px !important;
+    }
+
+    .telehealth-video-frame {
+        aspect-ratio: auto !important;
+        min-height: 270px !important;
+        padding: 62px 12px 18px 12px !important;
+    }
+
+    .telehealth-vitals-overlay {
+        display: grid !important;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 4px 8px !important;
+        top: 8px !important;
+        left: 8px !important;
+        right: 8px !important;
+        padding: 6px 10px !important;
+        font-size: 0.68rem !important;
+    }
+
+    .telehealth-pip-self {
+        width: 82px !important;
+        height: 62px !important;
+        bottom: 8px !important;
+        right: 8px !important;
+    }
+
+    .telehealth-controls {
+        gap: 8px !important;
+        margin-top: 12px !important;
+    }
+
+    .th-ctrl-action {
+        padding: 0 12px !important;
+        font-size: 0.76rem !important;
+    }
+
+    .telehealth-transcript-box {
+        max-height: 210px !important;
+    }
+
+    /* OPD Queue Mobile Layout */
+    .opd-rooms-grid {
+        grid-template-columns: 1fr !important;
+        gap: 12px !important;
+        padding: 14px !important;
+    }
+
+    .opd-signage-header {
+        padding: 14px 16px !important;
+    }
+
+    .opd-signage-title h2 {
+        font-size: 1rem !important;
+    }
+
+    .opd-quick-issue-bar {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        padding: 12px 14px !important;
+        margin: 10px 12px 0 12px !important;
+    }
+
+    .opd-quick-issue-bar input,
+    .opd-quick-issue-bar select,
+    .opd-quick-issue-bar button {
+        width: 100% !important;
+        min-height: 42px !important;
+    }
+
+    /* Digital Rx Mobile Layout */
+    .rx-slip-paper {
+        padding: 16px 14px !important;
+    }
+
+    .rx-header-row {
+        flex-direction: column !important;
+        gap: 10px !important;
+    }
+
+    .rx-doctor-badge {
+        text-align: left !important;
+    }
+
+    .rx-presets-bar {
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+        padding: 8px 12px !important;
+    }
+
+    .rx-preset-chip {
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
+        min-height: 36px !important;
+    }
+
+    .rx-footer-row {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 14px !important;
+    }
+
+    .rx-sign-block {
+        text-align: left !important;
+    }
+}
+
+@media (max-width: 640px) {
+    /* Stats strip 2x2 grid on phones */
+    .ml-stats-strip {
+        display: grid !important;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 12px !important;
+    }
+
+    /* Make full-featured modals scrollable inside bottom sheet */
+    .modal-dialog,
+    .telehealth-dialog,
+    .opd-queue-dialog,
+    .rx-slip-dialog,
+    .help-center-dialog,
+    .ops-modal-lg,
+    .ops-modal-xl {
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+        max-height: 92dvh !important;
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+
+    /* Help Center compact padding on phones */
+    .help-modal-body {
+        padding: 16px 14px !important;
+        max-height: calc(92dvh - 135px) !important;
+    }
+
+    /* Footer spacing above fixed bottom nav */
+    footer {
+        padding: 32px 16px 28px !important;
+    }
+}
+
+@media (max-width: 480px) {
+    /* Compact floating help FAB on small screens so it never blocks form inputs */
+    .medlens-floating-help {
+        bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+        right: 12px !important;
+        width: 46px !important;
+        height: 46px !important;
+        padding: 0 !important;
+        justify-content: center !important;
+        border-radius: 50% !important;
+    }
+
+    .medlens-floating-help .floating-help-text {
+        display: none !important;
+    }
+
+    .hospital-staff-role-grid {
+        grid-template-columns: 1fr !important;
+    }
+
+    .ml-kpi-grid,
+    .ops-kpi-grid {
+        grid-template-columns: 1fr !important;
+    }
+
+    .ml-trust-strip {
+        grid-template-columns: 1fr !important;
+        padding: 14px !important;
+    }
+}

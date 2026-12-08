@@ -763,7 +763,7 @@ function switchView(viewName) {
     }
     if (mobTabEl) {
         mobTabEl.classList.add('active');
-    } else if (['patient', 'admin', 'operations', 'about'].includes(viewName)) {
+    } else if (['patient', 'admin', 'operations', 'about', 'sandbox', 'symptoms', 'case-taking'].includes(viewName)) {
         const mobMore = document.getElementById('mob-tab-more');
         if (mobMore) mobMore.classList.add('active');
     }
