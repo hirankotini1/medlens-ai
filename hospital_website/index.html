@@ -114,7 +114,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261208_v4">
+    <link rel="stylesheet" href="style.css?v=20261208_v5">
     <script>window.AVENQRA_PORTAL_MODE = "hospital";</script>
 </head>
 <body class="portal-hospital">
@@ -799,49 +799,49 @@
             </div>
 
             <!-- QUICK 1-CLICK SHORTCUTS -->
-            <div class="ml-actions-grid" style="margin: 32px 0;">
-                <div class="ml-action-card search" onclick="switchView('admin')" style="cursor: pointer; border: 2px solid #99f6e4; background: linear-gradient(145deg, #ffffff 0%, #f0fdfa 100%); border-radius: 20px; padding: 24px; box-shadow: 0 6px 20px rgba(15, 118, 110, 0.08);">
+            <div class="ml-actions-grid">
+                <div class="ml-action-card search" onclick="switchView('admin')" style="cursor: pointer;">
                     <div>
-                        <div class="ml-action-header" style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px;">
-                            <div style="width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, #0f766e, #0d9488); color: white; display: flex; align-items: center; justify-content: center;">
-                                <span class="material-symbols-outlined" style="font-size: 24px;">pin</span>
+                        <div class="ml-action-header">
+                            <div style="width: 40px; height: 40px; border-radius: 10px; background: #ccfbf1; color: #0f766e; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                                <span class="material-symbols-outlined" style="font-size: 22px;">pin</span>
                             </div>
-                            <h3 style="font-size: 1.15rem; font-weight: 900; color: #0f2744; margin: 0;">Look Up Patient by PIN</h3>
+                            <h3>Look Up Patient by PIN</h3>
                         </div>
-                        <p class="ml-action-desc" style="font-size: 0.88rem; font-weight: 600; color: #475569; line-height: 1.5; margin-bottom: 18px;">Have a patient's 6-digit sharing PIN? Open Doctor Desk to pull up their symptoms and test history right away.</p>
+                        <p class="ml-action-desc">Have a patient's 6-digit sharing PIN? Open Doctor Desk to view their symptoms and test history right away.</p>
                     </div>
-                    <button type="button" class="ml-btn-primary" style="width: 100%; justify-content: center; padding: 12px; background: linear-gradient(135deg, #0f766e, #0d9488); font-weight: 900; border-radius: 12px;">
-                        <span class="material-symbols-outlined" style="font-size: 18px;">stethoscope</span> OPEN DOCTOR DESK
+                    <button type="button" class="ml-btn-primary" style="width: 100%; background: #0f766e; color: #ffffff; border: none;">
+                        <span class="material-symbols-outlined" style="font-size: 18px;">stethoscope</span> Open Doctor Desk
                     </button>
                 </div>
 
-                <div class="ml-action-card analyzer" onclick="switchView('analyzer')" style="cursor: pointer; border: 2px solid #bae6fd; background: linear-gradient(145deg, #ffffff 0%, #f0f9ff 100%); border-radius: 20px; padding: 24px; box-shadow: 0 6px 20px rgba(2, 132, 199, 0.08);">
+                <div class="ml-action-card analyzer" onclick="switchView('analyzer')" style="cursor: pointer;">
                     <div>
-                        <div class="ml-action-header" style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px;">
-                            <div style="width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, #0284c7, #2563eb); color: white; display: flex; align-items: center; justify-content: center;">
-                                <span class="material-symbols-outlined" style="font-size: 24px;">biotech</span>
+                        <div class="ml-action-header">
+                            <div style="width: 40px; height: 40px; border-radius: 10px; background: #e0f2fe; color: #0284c7; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                                <span class="material-symbols-outlined" style="font-size: 22px;">biotech</span>
                             </div>
-                            <h3 style="font-size: 1.15rem; font-weight: 900; color: #0f2744; margin: 0;">Read Any Lab Report</h3>
+                            <h3>Read Any Lab Report</h3>
                         </div>
-                        <p class="ml-action-desc" style="font-size: 0.88rem; font-weight: 600; color: #475569; line-height: 1.5; margin-bottom: 18px;">Drop a photo or PDF of any blood test slip to highlight abnormal numbers and export a neat report.</p>
+                        <p class="ml-action-desc">Drop a photo or PDF of any blood test slip to highlight abnormal numbers and export a neat report.</p>
                     </div>
-                    <button type="button" class="ml-btn-primary" style="width: 100%; justify-content: center; padding: 12px; background: linear-gradient(135deg, #0284c7, #0369a1); font-weight: 900; border-radius: 12px;">
-                        <span class="material-symbols-outlined" style="font-size: 18px;">upload_file</span> UPLOAD LAB REPORT
+                    <button type="button" class="ml-btn-primary" style="width: 100%; background: #0284c7; color: #ffffff; border: none;">
+                        <span class="material-symbols-outlined" style="font-size: 18px;">upload_file</span> Upload Lab Report
                     </button>
                 </div>
 
-                <div class="ml-action-card symptoms" onclick="switchView('operations')" style="cursor: pointer; border: 2px solid #e9d5ff; background: linear-gradient(145deg, #ffffff 0%, #faf5ff 100%); border-radius: 20px; padding: 24px; box-shadow: 0 6px 20px rgba(124, 58, 237, 0.08);">
+                <div class="ml-action-card symptoms" onclick="switchView('operations')" style="cursor: pointer;">
                     <div>
-                        <div class="ml-action-header" style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px;">
-                            <div style="width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, #7c3aed, #6d28d9); color: white; display: flex; align-items: center; justify-content: center;">
-                                <span class="material-symbols-outlined" style="font-size: 24px;">hotel</span>
+                        <div class="ml-action-header">
+                            <div style="width: 40px; height: 40px; border-radius: 10px; background: #f3e8ff; color: #7c3aed; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                                <span class="material-symbols-outlined" style="font-size: 22px;">hotel</span>
                             </div>
-                            <h3 style="font-size: 1.15rem; font-weight: 900; color: #0f2744; margin: 0;">Manage Beds, Lab &amp; Bills</h3>
+                            <h3>Manage Beds, Lab &amp; Bills</h3>
                         </div>
-                        <p class="ml-action-desc" style="font-size: 0.88rem; font-weight: 600; color: #475569; line-height: 1.5; margin-bottom: 18px;">Switch cleanly between Front Desk, Lab Queue, Ward Bed Map, and Hospital Billing in one screen.</p>
+                        <p class="ml-action-desc">Switch cleanly between Front Desk, Lab Queue, Ward Bed Map, and Hospital Billing in one screen.</p>
                     </div>
-                    <button type="button" class="ml-btn-primary" style="background: linear-gradient(135deg, #7c3aed, #6d28d9); width: 100%; justify-content: center; padding: 12px; font-weight: 900; border-radius: 12px;">
-                        <span class="material-symbols-outlined" style="font-size: 18px;">badge</span> OPEN HOSPITAL STAFF DESK
+                    <button type="button" class="ml-btn-primary" style="width: 100%; background: #7c3aed; color: #ffffff; border: none;">
+                        <span class="material-symbols-outlined" style="font-size: 18px;">badge</span> Open Staff Desk
                     </button>
                 </div>
             </div>
