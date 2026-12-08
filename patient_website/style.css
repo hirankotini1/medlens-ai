@@ -13749,43 +13749,252 @@ body.portal-hospital .patient-only-control {
     color: #ffffff;
 }
 
-/* Hospital Website Distinct Header Accent */
+/* Hospital Website Distinct Header Accent & Calm Surface Overrides */
 body.portal-hospital .top-navbar {
-    border-bottom: 2px solid rgba(15, 39, 68, 0.14);
+    border-bottom: 1.5px solid #e2e8f0;
 }
 
-/* Hospital Hero Quick Workstation Access Tabs */
+/* Remove floating bottom-right help button on Hospital Portal (moved cleanly to navbar) */
+body.portal-hospital .medlens-floating-help {
+    display: none !important;
+}
+
+.nav-help-pill {
+    background: #f1f5f9 !important;
+    color: #0f2744 !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 9px !important;
+    padding: 6px 11px !important;
+    font-size: 0.78rem !important;
+    font-weight: 700 !important;
+    text-transform: none !important;
+}
+
+.nav-help-pill:hover {
+    background: #e0f2fe !important;
+    color: #0369a1 !important;
+    border-color: #7dd3fc !important;
+}
+
+/* Calm, non-alarming Live Status Bar for Hospital Staff Portal */
+body.portal-hospital .emergency-alert-banner {
+    background: linear-gradient(90deg, #ffffff 0%, #f0f9ff 100%) !important;
+    border: 1.5px solid #bae6fd !important;
+    box-shadow: 0 4px 14px rgba(2, 132, 199, 0.06) !important;
+    padding: 10px 18px !important;
+}
+
+body.portal-hospital .emergency-icon-box {
+    background: #e0f2fe !important;
+    color: #0284c7 !important;
+    border: 1px solid #7dd3fc !important;
+    box-shadow: 0 3px 10px rgba(2, 132, 199, 0.14) !important;
+}
+
+body.portal-hospital .em-ekg-track {
+    stroke: rgba(2, 132, 199, 0.18) !important;
+}
+
+body.portal-hospital .emergency-main-icon {
+    color: #0284c7 !important;
+}
+
+body.portal-hospital .emergency-beacon-ring {
+    border-color: rgba(2, 132, 199, 0.45) !important;
+}
+
+body.portal-hospital .emergency-title {
+    color: #0f2744 !important;
+}
+
+body.portal-hospital .emergency-desc {
+    color: #475569 !important;
+}
+
+body.portal-hospital .emergency-btn-primary {
+    background: #0284c7 !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 10px rgba(2, 132, 199, 0.22) !important;
+}
+
+body.portal-hospital .emergency-btn-secondary {
+    background: #ffffff !important;
+    color: #0f2744 !important;
+    border: 1.5px solid #cbd5e1 !important;
+}
+
+body.portal-hospital .ml-hero-section {
+    padding: 26px 28px !important;
+    margin-bottom: 24px !important;
+}
+
+body.portal-hospital .ml-hero-title {
+    font-size: clamp(1.75rem, 2.7vw, 2.35rem) !important;
+    line-height: 1.15 !important;
+    margin-bottom: 8px !important;
+}
+
+body.portal-hospital .ml-hero-subtitle {
+    font-size: 0.96rem !important;
+    color: #475569 !important;
+    font-weight: 500 !important;
+    margin-bottom: 18px !important;
+    line-height: 1.5 !important;
+}
+
+/* 2x2 Instant Department Launcher Cards inside Hospital Hero */
+.hospital-dept-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.hosp-dept-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 14px;
+    background: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 14px;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.18s ease;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.hosp-dept-card:hover {
+    border-color: #0284c7;
+    background: #f8fafc;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 18px rgba(2, 132, 199, 0.12);
+}
+
+.hosp-dept-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.hosp-dept-icon.doc { background: #e0f2fe; color: #0284c7; }
+.hosp-dept-icon.rec { background: #dcfce7; color: #16a34a; }
+.hosp-dept-icon.lab { background: #f3e8ff; color: #7c3aed; }
+.hosp-dept-icon.ward { background: #ffedd5; color: #ea580c; }
+
+.hosp-dept-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.hosp-dept-info strong {
+    display: block;
+    font-size: 0.9rem;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.2;
+}
+
+.hosp-dept-info span {
+    display: block;
+    font-size: 0.74rem;
+    color: #64748b;
+    margin-top: 2px;
+    line-height: 1.25;
+}
+
+.hosp-dept-arrow {
+    font-size: 18px !important;
+    color: #94a3b8;
+    flex-shrink: 0;
+}
+
+.hosp-dept-card:hover .hosp-dept-arrow {
+    color: #0284c7;
+    transform: translateX(2px);
+}
+
+.hosp-quick-tools-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 4px;
+}
+
+.hosp-qt-label {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #64748b;
+    margin-right: 2px;
+}
+
+.hosp-qt-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 1.5px solid #cbd5e1;
+    color: #0f2744;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.16s ease;
+}
+
+.hosp-qt-btn:hover {
+    background: #eff6ff;
+    border-color: #0284c7;
+    color: #0284c7;
+}
+
+.hosp-qt-btn .material-symbols-outlined {
+    font-size: 16px;
+}
+
+/* High-Contrast Hospital Hero Quick Sign-In Tabs (for White Card Surface) */
 .hospital-hero-tabs {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 6px;
-    background: rgba(15, 23, 42, 0.35);
+    background: #f1f5f9;
     padding: 4px;
-    border-radius: 10px;
+    border-radius: 12px;
     margin-bottom: 14px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    border: 1.5px solid #e2e8f0;
 }
 
 .hospital-hero-tab-btn {
-    padding: 7px 10px;
-    border-radius: 7px;
+    padding: 8px 10px;
+    border-radius: 8px;
     border: none;
     background: transparent;
-    color: #94a3b8;
-    font-size: 0.78rem;
+    color: #334155;
+    font-size: 0.8rem;
     font-weight: 700;
     cursor: pointer;
     transition: all 0.2s ease;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 6px;
+}
+
+.hospital-hero-tab-btn:hover {
+    color: #0f172a;
+    background: rgba(255, 255, 255, 0.7);
 }
 
 .hospital-hero-tab-btn.active {
     background: #0284c7;
     color: #ffffff;
-    box-shadow: 0 2px 8px rgba(2, 132, 199, 0.4);
+    box-shadow: 0 2px 8px rgba(2, 132, 199, 0.35);
 }
 
 .hospital-staff-role-grid {
@@ -13798,31 +14007,31 @@ body.portal-hospital .top-navbar {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    padding: 9px 11px;
+    padding: 10px 11px;
     border-radius: 10px;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    color: #f8fafc;
+    background: #f8fafc;
+    border: 1.5px solid #cbd5e1;
+    color: #0f172a;
     cursor: pointer;
     text-align: left;
     transition: all 0.2s ease;
 }
 
 .hospital-role-chip:hover {
-    background: rgba(56, 189, 248, 0.2);
-    border-color: #38bdf8;
+    background: #eff6ff;
+    border-color: #0284c7;
     transform: translateY(-1px);
 }
 
 .hospital-role-chip strong {
     font-size: 0.78rem;
     font-weight: 800;
-    color: #ffffff;
+    color: #0f172a;
 }
 
 .hospital-role-chip span {
     font-size: 0.68rem;
-    color: #94a3b8;
+    color: #475569;
     margin-top: 2px;
 }
 
@@ -14242,20 +14451,20 @@ body.portal-hospital .top-navbar {
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
-    padding-top: 6px;
+    padding-top: 4px;
 }
 
 .hero-demo-quick-label {
-    font-size: 0.72rem;
+    font-size: 0.74rem;
     font-weight: 700;
-    color: #cbd5e1;
+    color: #475569;
     margin-right: 2px;
 }
 
 .hero-demo-pill-btn {
-    background: rgba(255, 255, 255, 0.12);
-    border: 1px solid rgba(186, 230, 253, 0.45);
-    color: #e0f2fe;
+    background: #eff6ff;
+    border: 1px solid #93c5fd;
+    color: #1d4ed8;
     border-radius: 999px;
     padding: 5px 11px;
     font-size: 0.74rem;
@@ -14266,12 +14475,16 @@ body.portal-hospital .top-navbar {
 }
 
 .hero-demo-pill-btn:hover {
-    background: rgba(56, 189, 248, 0.25);
-    color: #ffffff;
+    background: #dbeafe;
+    color: #1e3a8a;
+    border-color: #60a5fa;
     transform: translateY(-1px);
 }
 
 @media (max-width: 640px) {
+    .hospital-dept-grid {
+        grid-template-columns: 1fr;
+    }
     .hospital-onboarding-steps {
         gap: 6px;
     }

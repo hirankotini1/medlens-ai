@@ -114,7 +114,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261208_v3">
+    <link rel="stylesheet" href="style.css?v=20261208_v4">
     <script>window.AVENQRA_PORTAL_MODE = "hospital";</script>
 </head>
 <body class="portal-hospital">
@@ -125,29 +125,29 @@
                 <span class="material-symbols-outlined" style="font-size: 22px; color: #0f2744;">local_hospital</span>
             </span>
             <div class="brand-text-block" style="display: flex; flex-direction: column; line-height: 1.15;">
-                <span class="brand-title" style="font-weight: 800; font-size: 1.18rem; color: #0f2744; letter-spacing: -0.02em;">AVENQRA <span style="color: #0284c7;">CLINICAL</span></span>
-                <span class="brand-subtitle" style="font-size: 0.65rem; color: #0284c7; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;">Doctor &amp; Hospital Team Portal</span>
+                <span class="brand-title" style="font-weight: 800; font-size: 1.15rem; color: #0f2744; letter-spacing: -0.02em;">AVENQRA <span style="color: #0284c7;">CLINICAL</span></span>
+                <span class="brand-subtitle" style="font-size: 0.64rem; color: #0284c7; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;">Doctor &amp; Hospital Team</span>
             </div>
         </div>
 
         <nav class="nav-links">
             <a href="javascript:void(0)" onclick="switchView('home')" class="nav-btn active" id="tab-home" title="Overview and quick sign-in">
-                <span class="material-symbols-outlined">home</span> START HERE
+                <span class="material-symbols-outlined">home</span> Start Here
             </a>
             <a href="javascript:void(0)" onclick="switchView('admin')" class="nav-btn" id="tab-admin" title="See patient cases, check reports, and write prescriptions">
-                <span class="material-symbols-outlined">stethoscope</span> DOCTOR DESK
+                <span class="material-symbols-outlined">stethoscope</span> Doctor Desk
             </a>
             <a href="javascript:void(0)" onclick="switchView('operations')" class="nav-btn" id="tab-operations" title="Front desk check-in, lab queue, beds, and billing">
-                <span class="material-symbols-outlined">badge</span> HOSPITAL STAFF
+                <span class="material-symbols-outlined">badge</span> Hospital Staff
             </a>
             <a href="javascript:void(0)" onclick="switchView('analyzer')" class="nav-btn" id="tab-analyzer" title="Upload a blood test or report to check key values">
-                <span class="material-symbols-outlined">biotech</span> LAB REPORTS
+                <span class="material-symbols-outlined">biotech</span> Lab Reports
             </a>
 
             <!-- Clinical Tools & Telehealth Dropdown -->
             <div class="nav-dropdown" id="nav-portals-dropdown">
                 <button type="button" class="nav-btn nav-dropdown-toggle" id="tab-portals-toggle" onclick="toggleNavDropdown(event)" title="More tools for doctors and staff">
-                    <span class="material-symbols-outlined">apps</span> MORE TOOLS
+                    <span class="material-symbols-outlined">apps</span> Tools
                     <span class="material-symbols-outlined" style="font-size: 18px; margin-left: 2px;">arrow_drop_down</span>
                 </button>
                 <div class="nav-dropdown-menu" id="nav-dropdown-menu">
@@ -203,8 +203,12 @@
                 </div>
             </div>
 
-            <button type="button" class="btn-primary" onclick="openPatientRegistrationModal()" style="background: linear-gradient(135deg, #0f2744 0%, #0284c7 100%); padding: 7px 14px; font-size: 0.80rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; border-radius: 9px; box-shadow: 0 4px 12px rgba(15, 39, 68, 0.25); display: inline-flex; align-items: center; gap: 6px; border: none; cursor: pointer; color: white; white-space: nowrap;" title="Register a walk-in patient and give a token number">
-                <span class="material-symbols-outlined" style="font-size: 17px;">person_add</span> <span class="doc-btn-text">+ NEW PATIENT</span>
+            <button type="button" class="btn-primary" onclick="openPatientRegistrationModal()" style="background: linear-gradient(135deg, #0f2744 0%, #0284c7 100%); padding: 7px 13px; font-size: 0.78rem; font-weight: 800; border-radius: 9px; box-shadow: 0 4px 12px rgba(15, 39, 68, 0.2); display: inline-flex; align-items: center; gap: 5px; border: none; cursor: pointer; color: white; white-space: nowrap;" title="Register a walk-in patient and give a token number">
+                <span class="material-symbols-outlined" style="font-size: 17px;">person_add</span> <span class="doc-btn-text">+ New Patient</span>
+            </button>
+
+            <button type="button" class="nav-btn nav-help-pill" onclick="openHelpCenterModal('guide')" title="1-Minute How-To Guide and Demo Accounts">
+                <span class="material-symbols-outlined" style="font-size: 16px;">help</span> Guide
             </button>
 
 
@@ -335,20 +339,20 @@
 <main>
 <section id="view-home" class="section-view active">
 
-            <!-- HOSPITAL QUICK-JUMP & URGENT DESK STRIP -->
+            <!-- CALM LIVE HOSPITAL STATUS BAR -->
             <div class="emergency-alert-banner">
                 <div class="emergency-content-left">
                     <div class="emergency-icon-box">
-                        <span class="material-symbols-outlined emergency-main-icon">monitor_heart</span>
+                        <span class="material-symbols-outlined emergency-main-icon">local_hospital</span>
                         <div class="emergency-beacon-ring"></div>
                     </div>
                     <div class="emergency-text-col">
                         <div class="emergency-title">
-                            <span class="em-title-full">Hospital Priority Desk &amp; Live Status</span>
+                            <span class="em-title-full">Live Hospital Desk &bull; All 4 Departments Synced</span>
                             <span class="em-title-short">Live Desk</span>
                         </div>
                         <div class="emergency-desc">
-                            Jump straight to urgent patient triage, check live ICU &amp; ward beds, or open the quick guide.
+                            Pick your role below or jump straight to Doctor Inbox and Live Ward Beds.
                         </div>
                     </div>
                 </div>
@@ -365,14 +369,14 @@
                         </defs>
                         <path class="em-ekg-track" d="M0,16 L60,16 L65,4 L72,28 L78,8 L84,22 L90,16 L200,16" />
                         <path id="emergency-ekg-pulse-path" class="em-ekg-glow" d="M0,16 L60,16 L65,4 L72,28 L78,8 L84,22 L90,16 L200,16"
-                              pathLength="260" stroke="#e11d48" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"
+                              pathLength="260" stroke="#0284c7" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"
                               stroke-dasharray="60 200" filter="url(#em-ekg-neon-glow)">
                             <animate attributeName="stroke-dashoffset" from="260" to="0" dur="1.8s" repeatCount="indefinite" />
                         </path>
                         <g class="em-ekg-dot-group">
                             <animateMotion path="M0,16 L60,16 L65,4 L72,28 L78,8 L84,22 L90,16 L200,16" dur="1.8s" repeatCount="indefinite" />
-                            <circle cx="0" cy="0" r="6" fill="#e11d48" opacity="0.6" filter="url(#em-ekg-neon-glow)" />
-                            <circle cx="0" cy="0" r="3.5" fill="#ff1744" />
+                            <circle cx="0" cy="0" r="5" fill="#0284c7" opacity="0.55" filter="url(#em-ekg-neon-glow)" />
+                            <circle cx="0" cy="0" r="3" fill="#0284c7" />
                             <circle cx="0" cy="0" r="1.5" fill="#ffffff" />
                         </g>
                     </svg>
@@ -391,129 +395,101 @@
                 </div>
             </div>
 
-            <!-- 1. HOSPITAL & DOCTOR COMMAND HERO -->
+            <!-- 1. HOSPITAL & DOCTOR CLEAN WORKSPACE HERO -->
             <div class="ml-hero-section">
                 <div class="ml-hero-grid">
                     <div>
-                        <div class="hero-badge-row">
+                        <div class="hero-badge-row" style="margin-bottom: 10px;">
                             <div class="ml-tagline">
                                 <span class="material-symbols-outlined">local_hospital</span>
-                                <span>✦ FOR DOCTORS, NURSES &amp; HOSPITAL STAFF</span>
-                            </div>
-                            <div class="live-status-pill">
-                                <span class="live-dot-beacon"></span>
-                                <span>Live Synced &bull; Easy 1-Click Roles</span>
+                                <span>Doctor &amp; Hospital Team Portal</span>
                             </div>
                         </div>
                         <h1 class="ml-hero-title">
-                            Avenqra Clinical
+                            Hospital Care &amp; Operations, All in One Place
                         </h1>
                         <div class="ml-hero-subtitle">
-                            One Simple Workspace for Doctors, Reception, Lab &amp; Wards
-                        </div>
-                        <p class="ml-hero-desc">
-                            Everything your team needs in plain view: doctors can check waiting patients, read lab test slips, and print prescriptions — while front desk, lab, and ward staff handle check-ins, lab queues, beds, and bills without switching tools.
-                        </p>
-
-                        <!-- Simple 3-step guide for first-time users -->
-                        <div class="hospital-onboarding-steps">
-                            <div class="hosp-step-pill"><span class="hosp-step-num">1</span> <strong>Choose role</strong> on the right</div>
-                            <span class="hosp-step-sep">&rarr;</span>
-                            <div class="hosp-step-pill"><span class="hosp-step-num">2</span> <strong>Sign in</strong> with 1 click</div>
-                            <span class="hosp-step-sep">&rarr;</span>
-                            <div class="hosp-step-pill"><span class="hosp-step-num">3</span> <strong>Start working</strong> right away</div>
+                            Click your department below to start working immediately — no complicated menus.
                         </div>
 
-                        <div class="ml-hero-buttons">
-                            <button type="button" class="ml-btn-primary" onclick="switchView('admin')">
-                                <span class="material-symbols-outlined">stethoscope</span>
-                                <span>OPEN DOCTOR DESK</span>
-                                <span class="material-symbols-outlined btn-arrow-icon">arrow_forward</span>
+                        <!-- Instant 2x2 Role Quick-Launch Cards -->
+                        <div class="hospital-dept-grid">
+                            <button type="button" class="hosp-dept-card" onclick="switchView('admin')" title="Open Doctor Desk to review cases and write prescriptions">
+                                <div class="hosp-dept-icon doc"><span class="material-symbols-outlined">stethoscope</span></div>
+                                <div class="hosp-dept-info">
+                                    <strong>Doctor Desk</strong>
+                                    <span>Patient cases &amp; prescriptions</span>
+                                </div>
+                                <span class="material-symbols-outlined hosp-dept-arrow">arrow_forward</span>
                             </button>
-                            <button type="button" class="ml-btn-outline" onclick="switchView('operations')">
-                                <span class="material-symbols-outlined">badge</span>
-                                <span>HOSPITAL STAFF DESK</span>
+
+                            <button type="button" class="hosp-dept-card" onclick="quickLaunchStaffRole('REC001', 'Staff@2026')" title="1-click open Front Desk Reception (REC001)">
+                                <div class="hosp-dept-icon rec"><span class="material-symbols-outlined">how_to_reg</span></div>
+                                <div class="hosp-dept-info">
+                                    <strong>Front Desk &amp; Check-In</strong>
+                                    <span>Register patients &amp; beds</span>
+                                </div>
+                                <span class="material-symbols-outlined hosp-dept-arrow">arrow_forward</span>
                             </button>
-                            <button type="button" class="ml-btn-tertiary" onclick="switchView('analyzer')">
-                                <span class="material-symbols-outlined">biotech</span>
-                                <span>CHECK A LAB REPORT</span>
+
+                            <button type="button" class="hosp-dept-card" onclick="switchView('analyzer')" title="Upload and analyze blood test slips or open Lab Queue">
+                                <div class="hosp-dept-icon lab"><span class="material-symbols-outlined">biotech</span></div>
+                                <div class="hosp-dept-info">
+                                    <strong>Lab Report Checker</strong>
+                                    <span>Read blood tests &amp; values</span>
+                                </div>
+                                <span class="material-symbols-outlined hosp-dept-arrow">arrow_forward</span>
+                            </button>
+
+                            <button type="button" class="hosp-dept-card" onclick="quickLaunchStaffRole('WARD001', 'Staff@2026')" title="1-click open Ward & ICU Bed Availability Map (WARD001)">
+                                <div class="hosp-dept-icon ward"><span class="material-symbols-outlined">hotel</span></div>
+                                <div class="hosp-dept-info">
+                                    <strong>Ward &amp; Live Beds</strong>
+                                    <span>Check open &amp; ICU beds</span>
+                                </div>
+                                <span class="material-symbols-outlined hosp-dept-arrow">arrow_forward</span>
                             </button>
                         </div>
-                        <div style="margin-top: 12px; margin-bottom: 4px;">
-                            <button type="button" class="hero-quick-tour-pill" onclick="openHelpCenterModal('guide')" title="Open simple 1-minute guide and demo shortcuts">
-                                <span class="material-symbols-outlined" style="font-size: 17px; color: #0284c7;">help</span>
-                                <span>New here? Read the 1-Minute Guide or Try Demo Logins &rarr;</span>
+
+                        <!-- Compact Quick Clinical Tools Strip -->
+                        <div class="hosp-quick-tools-strip" id="clinical-services-bar">
+                            <span class="hosp-qt-label">Quick actions:</span>
+                            <button type="button" class="hosp-qt-btn" onclick="openTelemedicineModal()">
+                                <span class="material-symbols-outlined" style="color: #e11d48;">videocam</span>
+                                <span>Video Visit</span>
                             </button>
-                        </div>
-                        <div class="clinical-services-bar" id="clinical-services-bar">
-                            <div class="cs-bar-header">
-                                <span class="cs-bar-badge"><span class="material-symbols-outlined">medical_services</span> Everyday Quick Tools</span>
-                                <span class="cs-bar-subtitle">Launch video consults, call waiting tokens, or write a prescription</span>
-                            </div>
-                            <div class="cs-bar-grid">
-                                <button type="button" class="cs-tile cs-tile-telehealth" onclick="openTelemedicineModal()" title="Start an online video visit and take quick notes">
-                                    <div class="cs-tile-icon"><span class="material-symbols-outlined">videocam</span></div>
-                                    <div class="cs-tile-info">
-                                        <div class="cs-tile-title">Video Consultation <span class="cs-live-indicator">LIVE</span></div>
-                                        <div class="cs-tile-desc">Online consult &amp; quick notes</div>
-                                    </div>
-                                    <span class="material-symbols-outlined cs-tile-arrow">arrow_forward</span>
-                                </button>
-                                <button type="button" class="cs-tile cs-tile-opd" onclick="openOpdQueueBoardModal()" title="Call the next waiting room patient token">
-                                    <div class="cs-tile-icon"><span class="material-symbols-outlined">queue</span></div>
-                                    <div class="cs-tile-info">
-                                        <div class="cs-tile-title">Waiting Room Queue <span class="cs-badge-green">CALLER</span></div>
-                                        <div class="cs-tile-desc">Call next token &amp; walk-ins</div>
-                                    </div>
-                                    <span class="material-symbols-outlined cs-tile-arrow">arrow_forward</span>
-                                </button>
-                                <button type="button" class="cs-tile cs-tile-rx" onclick="openPrescriptionModal()" title="Create and print a clean digital prescription">
-                                    <div class="cs-tile-icon"><span class="material-symbols-outlined">receipt_long</span></div>
-                                    <div class="cs-tile-info">
-                                        <div class="cs-tile-title">Write Prescription <span class="cs-badge-blue">PRINTABLE</span></div>
-                                        <div class="cs-tile-desc">Quick medicine presets &amp; print</div>
-                                    </div>
-                                    <span class="material-symbols-outlined cs-tile-arrow">arrow_forward</span>
-                                </button>
-                            </div>
-                        </div>
-                        <div class="ml-stats-strip">
-                            <div class="ml-stat-item stat-cyan">
-                                <span class="ml-stat-number">4 DESKS</span>
-                                <span class="ml-stat-label">RECEPTION, LAB, WARD &amp; ADMIN</span>
-                            </div>
-                            <div class="ml-stat-item stat-emerald">
-                                <span class="ml-stat-number">1,067+</span>
-                                <span class="ml-stat-label">LIVE PATIENT &amp; BED RECORDS</span>
-                            </div>
-                            <div class="ml-stat-item stat-purple">
-                                <span class="ml-stat-number">5 TOOLS</span>
-                                <span class="ml-stat-label">DISEASE RISK SCREENERS</span>
-                            </div>
-                            <div class="ml-stat-item stat-amber">
-                                <span class="ml-stat-number">1-CLICK</span>
-                                <span class="ml-stat-label">PRINTABLE PRESCRIPTIONS</span>
-                            </div>
+                            <button type="button" class="hosp-qt-btn" onclick="openOpdQueueBoardModal()">
+                                <span class="material-symbols-outlined" style="color: #16a34a;">queue</span>
+                                <span>Waiting Queue</span>
+                            </button>
+                            <button type="button" class="hosp-qt-btn" onclick="openPrescriptionModal()">
+                                <span class="material-symbols-outlined" style="color: #0284c7;">receipt_long</span>
+                                <span>Write Rx</span>
+                            </button>
+                            <button type="button" class="hosp-qt-btn" onclick="openHelpCenterModal('demos')">
+                                <span class="material-symbols-outlined" style="color: #4f46e5;">play_circle</span>
+                                <span>All Demos</span>
+                            </button>
                         </div>
                     </div>
 
-                    <!-- Right Column: Quick Sign-In & Role Launcher Card -->
+                    <!-- Right Column: Clean High-Contrast Sign-In Card -->
                     <div class="ml-quick-access-card">
                         <div class="card-scanner-laser"></div>
-                        <div class="quick-access-header">
+                        <div class="quick-access-header" style="margin-bottom: 14px;">
                             <div class="security-vault-icon">
                                 <span class="material-symbols-outlined">verified_user</span>
                                 <div class="vault-beacon-ring"></div>
                             </div>
                             <div>
                                 <h3 class="vault-title">QUICK SIGN IN</h3>
-                                <div class="vault-subtitle">PICK DOCTOR OR STAFF ROLE TO BEGIN</div>
+                                <div class="vault-subtitle">DOCTOR LOGIN OR 1-CLICK STAFF ROLE</div>
                             </div>
                         </div>
 
                         <div class="hospital-hero-tabs">
                             <button type="button" class="hospital-hero-tab-btn active" id="h-tab-doc" onclick="document.getElementById('h-pane-doc').style.display='flex'; document.getElementById('h-pane-staff').style.display='none'; this.classList.add('active'); document.getElementById('h-tab-staff').classList.remove('active');">
-                                <span class="material-symbols-outlined" style="font-size: 16px;">stethoscope</span> I'm a Doctor
+                                <span class="material-symbols-outlined" style="font-size: 16px;">stethoscope</span> Doctor Login
                             </button>
                             <button type="button" class="hospital-hero-tab-btn" id="h-tab-staff" onclick="document.getElementById('h-pane-doc').style.display='none'; document.getElementById('h-pane-staff').style.display='flex'; this.classList.add('active'); document.getElementById('h-tab-doc').classList.remove('active');">
                                 <span class="material-symbols-outlined" style="font-size: 16px;">badge</span> Hospital Staff
@@ -531,48 +507,48 @@
                             </div>
                             <button type="button" class="vault-submit-btn" onclick="handleHeroDoctorLogin()">
                                 <span class="material-symbols-outlined">login</span>
-                                <span>SIGN IN TO DOCTOR DESK</span>
+                                <span>Sign In to Doctor Desk</span>
                             </button>
                             <div class="hero-demo-quick-row">
-                                <span class="hero-demo-quick-label">Try with 1 click:</span>
+                                <span class="hero-demo-quick-label">1-Click Demo:</span>
                                 <button type="button" class="hero-demo-pill-btn" onclick="quickDemoDoctorLogin('admin', 'admin123', 'hero')" title="Instant demo sign in as Chief Doctor (admin)">
-                                    ⚡ Demo Doctor (admin)
+                                    ⚡ Doctor (admin)
                                 </button>
                                 <button type="button" class="hero-demo-pill-btn" onclick="quickDemoDoctorLogin('dr_rajesh', 'doctor123', 'hero')" title="Instant demo sign in as Dr. Rajesh">
                                     🩺 Dr. Rajesh
                                 </button>
                             </div>
                             <div class="vault-footer">
-                                <a href="javascript:void(0)" onclick="switchView('admin')" class="vault-register-link">Go to Doctor Desk &rarr;</a>
+                                <a href="javascript:void(0)" onclick="switchView('admin')" class="vault-register-link">Open Doctor Desk &rarr;</a>
                                 <span class="vault-encryption-badge">🔒 Role Protected</span>
                             </div>
                         </div>
 
                         <div class="vault-form" id="h-pane-staff" style="display: none;">
-                            <div style="font-size: 0.78rem; color: #e2e8f0; margin-bottom: 4px; font-weight: 600;">
-                                Tap your department below to open your desk immediately:
+                            <div style="font-size: 0.78rem; color: #334155; margin-bottom: 2px; font-weight: 700;">
+                                Tap your department to open its workspace immediately:
                             </div>
                             <div class="hospital-staff-role-grid">
                                 <button type="button" class="hospital-role-chip" onclick="quickLaunchStaffRole('REC001', 'Staff@2026')">
-                                    <strong>📋 Front Desk / Reception</strong>
-                                    <span>Check in patients &amp; assign beds</span>
+                                    <strong>📋 Front Desk</strong>
+                                    <span>REC001 &bull; Check-in &amp; beds</span>
                                 </button>
                                 <button type="button" class="hospital-role-chip" onclick="quickLaunchStaffRole('LAB001', 'Staff@2026')">
-                                    <strong>🔬 Lab Technician</strong>
-                                    <span>Manage lab queue &amp; enter results</span>
+                                    <strong>🔬 Lab Tech</strong>
+                                    <span>LAB001 &bull; Lab test queue</span>
                                 </button>
                                 <button type="button" class="hospital-role-chip" onclick="quickLaunchStaffRole('WARD001', 'Staff@2026')">
-                                    <strong>🛏️ Ward &amp; Bed Nurse</strong>
-                                    <span>Check clean, occupied &amp; ICU beds</span>
+                                    <strong>🛏️ Ward Nurse</strong>
+                                    <span>WARD001 &bull; Bed &amp; ICU map</span>
                                 </button>
                                 <button type="button" class="hospital-role-chip" onclick="quickLaunchStaffRole('OPS001', 'Staff@2026')">
-                                    <strong>📊 Hospital Manager</strong>
-                                    <span>All-hospital overview &amp; bills</span>
+                                    <strong>📊 Manager</strong>
+                                    <span>OPS001 &bull; Billing &amp; summary</span>
                                 </button>
                             </div>
-                            <button type="button" class="vault-submit-btn" style="margin-top: 6px;" onclick="switchView('operations')">
+                            <button type="button" class="vault-submit-btn" style="margin-top: 4px;" onclick="switchView('operations')">
                                 <span class="material-symbols-outlined">badge</span>
-                                <span>OR ENTER STAFF ID MANUALLY</span>
+                                <span>Or Sign In With Staff ID</span>
                             </button>
                         </div>
                     </div>
@@ -5075,8 +5051,8 @@
         <span class="floating-help-text">Quick Guide</span>
     </div>
 
-    <script src="config.js?v=20261208_v3"></script>
-    <script src="app.js?v=20261208_v3"></script>
+    <script src="config.js?v=20261208_v4"></script>
+    <script src="app.js?v=20261208_v4"></script>
     <script src="case_taking.js?v=20260920_v1"></script>
 </body>
 </html>
