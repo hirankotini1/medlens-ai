@@ -745,7 +745,44 @@ def get_teleconsult_sessions(patient_id: Optional[str] = None, limit: int = 25):
 def post_teleconsult_session(req: TeleconsultSaveRequest):
     """Saves live telehealth consultation transcript, vitals, and SOAP notes (optionally completing checkup)."""
     sess = db.save_teleconsult_session(req.model_dump())
-    return {"status": "success", "session": sess, "queue": db.get_live_opd_queue()} 
+    return {"status": "success", "session": sess, "queue": db.get_live_opd_queue()}
+
+
+HOSPITAL_PORTAL_PASSWORD = os.environ.get("HOSPITAL_PORTAL_PASSWORD", "Hospital@2026")
+
+
+class HospitalPortalUnlockRequest(BaseModel):
+    password: str
+
+
+@app.post("/api/hospital/portal-unlock", tags=["Hospital Portal Security"])
+def unlock_hospital_portal(req: HospitalPortalUnlockRequest, response: Response):
+    """Password-only authentication gate protecting the Doctor & Hospital Staff Portal."""
+    entered = (req.password or "").strip()
+    if not entered or not hmac.compare_digest(entered, HOSPITAL_PORTAL_PASSWORD):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect hospital access password. Authorized hospital personnel only."
+        )
+    token = generate_signed_token({"role": "hospital_gate", "scope": "hospital_portal"})
+    response.set_cookie(
+        key="avenqra_hosp_gate",
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=TOKEN_EXPIRY_SECONDS
+    )
+    return {"status": "unlocked", "access_token": token}
+
+
+@app.get("/api/hospital/portal-status", tags=["Hospital Portal Security"])
+def get_hospital_portal_status(request: Request, token: Optional[str] = None):
+    """Checks whether the caller holds a valid signed hospital portal gate token or cookie."""
+    candidate = token or request.headers.get("X-Hospital-Gate-Token") or request.cookies.get("avenqra_hosp_gate")
+    decoded = verify_and_decode_token(candidate) if candidate else None
+    if decoded and decoded.get("scope") == "hospital_portal":
+        return {"unlocked": True}
+    return {"unlocked": False} 
 
 
 @app .get ("/api/reports",tags =["Pathology Management"])

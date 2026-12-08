@@ -11288,3 +11288,204 @@ function shareAppointmentWhatsApp() {
     window.open("https://api.whatsapp.com/send?text=" + encoded, '_blank');
 }
 window.shareAppointmentWhatsApp = shareAppointmentWhatsApp;
+
+
+// ==============================================================================
+// HOSPITAL PORTAL PASSWORD-ONLY AUTHENTICATION GATE (NO USERNAME REQUIRED)
+// ==============================================================================
+function getHospitalGateToken() {
+    try {
+        return sessionStorage.getItem('avenqra_hosp_gate_token') || '';
+    } catch (e) {
+        return '';
+    }
+}
+
+function setHospitalGateToken(token) {
+    try {
+        if (token) sessionStorage.setItem('avenqra_hosp_gate_token', token);
+        else sessionStorage.removeItem('avenqra_hosp_gate_token');
+    } catch (e) {}
+}
+
+function ensureHospitalGateModal(onCancelReturnHome) {
+    let modal = document.getElementById('hospital-gate-modal');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'hospital-gate-modal';
+    modal.style.cssText = [
+        'display: none',
+        'position: fixed',
+        'inset: 0',
+        'background: rgba(15, 23, 42, 0.88)',
+        'backdrop-filter: blur(8px)',
+        'z-index: 100000',
+        'align-items: center',
+        'justify-content: center',
+        'padding: 16px'
+    ].join(';');
+
+    modal.innerHTML = `
+        <div style="width: 100%; max-width: 410px; background: #ffffff; border-radius: 18px; border: 1.5px solid #cbd5e1; box-shadow: 0 25px 60px rgba(0,0,0,0.38); overflow: hidden; font-family: inherit;">
+            <div style="background: linear-gradient(135deg, #0f2744 0%, #0284c7 100%); color: #ffffff; padding: 20px 22px; display: flex; align-items: center; gap: 12px;">
+                <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(255,255,255,0.16); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                    <span class="material-symbols-outlined" style="font-size: 24px;">lock</span>
+                </div>
+                <div>
+                    <h3 style="margin: 0; font-size: 1.08rem; font-weight: 800; color: #ffffff;">Doctor &amp; Staff Portal Access</h3>
+                    <div style="font-size: 0.76rem; color: #bae6fd; margin-top: 2px;">Password Required &bull; Hospital Personnel Only</div>
+                </div>
+            </div>
+            <form id="hospital-gate-form" onsubmit="event.preventDefault(); submitHospitalPortalGate();" style="padding: 22px;">
+                <p style="margin: 0 0 14px 0; font-size: 0.85rem; color: #475569; line-height: 1.5;">
+                    This section is restricted to doctors and hospital staff. Enter the hospital access password to continue.
+                </p>
+                <div style="margin-bottom: 14px;">
+                    <label for="hosp-gate-password" style="display: block; font-size: 0.78rem; font-weight: 800; color: #334155; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em;">
+                        Hospital Access Password
+                    </label>
+                    <input type="password" id="hosp-gate-password" class="search-input" placeholder="Enter password" autocomplete="current-password" required style="width: 100%; padding: 11px 14px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 0.94rem; box-sizing: border-box;">
+                </div>
+                <div id="hosp-gate-error" style="display: none; background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; border-radius: 8px; padding: 9px 12px; font-size: 0.82rem; font-weight: 700; margin-bottom: 12px;"></div>
+                <div style="display: flex; gap: 10px;">
+                    <button type="button" id="hosp-gate-cancel-btn" class="btn-secondary" style="flex: 1; justify-content: center; padding: 10px; font-size: 0.86rem;">
+                        ${onCancelReturnHome ? '&larr; Patient Site' : 'Cancel'}
+                    </button>
+                    <button type="submit" id="hosp-gate-submit-btn" class="btn-primary" style="flex: 1.4; justify-content: center; padding: 10px; font-size: 0.88rem; font-weight: 800; background: linear-gradient(135deg, #0f2744, #0284c7); border: none;">
+                        <span class="material-symbols-outlined" style="font-size: 18px;">lock_open</span> Unlock Portal
+                    </button>
+                </div>
+            </form>
+        </div>
+    `;
+    document.body.appendChild(modal);
+
+    const cancelBtn = modal.querySelector('#hosp-gate-cancel-btn');
+    if (cancelBtn) {
+        cancelBtn.onclick = function() {
+            if (window._hospitalGateRedirectMode) {
+                modal.style.display = 'none';
+                document.body.style.overflow = '';
+            } else {
+                window.location.href = '/';
+            }
+        };
+    }
+    return modal;
+}
+
+window._hospitalGateTargetUrl = '/hospital';
+window._hospitalGateRedirectMode = false;
+
+async function promptHospitalPortalAccess(targetUrl) {
+    const dest = targetUrl || '/hospital';
+    const existingTok = getHospitalGateToken();
+    if (existingTok) {
+        try {
+            const stRes = await fetch(apiUrl('/api/hospital/portal-status?token=' + encodeURIComponent(existingTok)));
+            if (stRes.ok) {
+                const stData = await stRes.json();
+                if (stData.unlocked) {
+                    window.location.href = dest;
+                    return;
+                }
+            }
+        } catch (e) {}
+    }
+
+    window._hospitalGateTargetUrl = dest;
+    window._hospitalGateRedirectMode = true;
+    const modal = ensureHospitalGateModal(false);
+    const errEl = document.getElementById('hosp-gate-error');
+    const passEl = document.getElementById('hosp-gate-password');
+    const cancelBtn = document.getElementById('hosp-gate-cancel-btn');
+    if (cancelBtn) cancelBtn.innerHTML = 'Cancel';
+    if (errEl) errEl.style.display = 'none';
+    if (passEl) passEl.value = '';
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    setTimeout(() => { if (passEl) passEl.focus(); }, 60);
+}
+window.promptHospitalPortalAccess = promptHospitalPortalAccess;
+
+async function submitHospitalPortalGate() {
+    const passEl = document.getElementById('hosp-gate-password');
+    const errEl = document.getElementById('hosp-gate-error');
+    const submitBtn = document.getElementById('hosp-gate-submit-btn');
+    const password = passEl ? passEl.value : '';
+
+    if (!password || !password.trim()) {
+        if (errEl) {
+            errEl.textContent = 'Please enter the hospital access password.';
+            errEl.style.display = 'block';
+        }
+        return;
+    }
+
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+        const res = await fetch(apiUrl('/api/hospital/portal-unlock'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            if (errEl) {
+                errEl.textContent = data.detail || 'Incorrect password. Please try again.';
+                errEl.style.display = 'block';
+            }
+            if (passEl) { passEl.value = ''; passEl.focus(); }
+            return;
+        }
+
+        setHospitalGateToken(data.access_token || 'unlocked');
+        if (errEl) errEl.style.display = 'none';
+
+        if (window._hospitalGateRedirectMode) {
+            window.location.href = window._hospitalGateTargetUrl || '/hospital';
+        } else {
+            const modal = document.getElementById('hospital-gate-modal');
+            if (modal) modal.style.display = 'none';
+            document.body.style.overflow = '';
+        }
+    } catch (e) {
+        if (errEl) {
+            errEl.textContent = 'Cannot verify password right now. Ensure server is running.';
+            errEl.style.display = 'block';
+        }
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+    }
+}
+window.submitHospitalPortalGate = submitHospitalPortalGate;
+
+// Also protect direct URL visits to /hospital (or standalone hospital_website) with password-only lock
+window.addEventListener('DOMContentLoaded', async () => {
+    const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
+    if (portalMode !== 'hospital') return;
+
+    const existingTok = getHospitalGateToken();
+    try {
+        const url = apiUrl('/api/hospital/portal-status' + (existingTok ? '?token=' + encodeURIComponent(existingTok) : ''));
+        const res = await fetch(url);
+        if (res.ok) {
+            const data = await res.json();
+            if (data.unlocked) return;
+        }
+    } catch (e) {
+        if (existingTok) return;
+    }
+
+    window._hospitalGateRedirectMode = false;
+    const modal = ensureHospitalGateModal(true);
+    const cancelBtn = document.getElementById('hosp-gate-cancel-btn');
+    if (cancelBtn) cancelBtn.innerHTML = '&larr; Patient Site';
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    setTimeout(() => {
+        const passEl = document.getElementById('hosp-gate-password');
+        if (passEl) passEl.focus();
+    }, 80);
+});
