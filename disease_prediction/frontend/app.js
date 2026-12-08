@@ -11489,3 +11489,43 @@ window.addEventListener('DOMContentLoaded', async () => {
         if (passEl) passEl.focus();
     }, 80);
 });
+
+// ==============================================================================
+// 60FPS GPU 3D HERO TILT & TACTILE HOLOGRAPHICS (DESKTOP POINTER)
+// ==============================================================================
+(function initHero3DTilt() {
+    if (typeof window === 'undefined') return;
+    const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) return;
+
+    window.addEventListener('DOMContentLoaded', () => {
+        const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+        if (isTouch) return;
+
+        const targets = document.querySelectorAll('.avenqra-3d-card');
+        targets.forEach(card => {
+            let rafId = null;
+            card.addEventListener('mousemove', (e) => {
+                if (rafId) cancelAnimationFrame(rafId);
+                rafId = requestAnimationFrame(() => {
+                    const rect = card.getBoundingClientRect();
+                    const x = (e.clientX - rect.left) / rect.width;
+                    const y = (e.clientY - rect.top) / rect.height;
+                    const rx = ((x - 0.5) * 10).toFixed(2) + 'deg';
+                    const ry = ((0.5 - y) * 8).toFixed(2) + 'deg';
+                    card.style.setProperty('--tilt-x', rx);
+                    card.style.setProperty('--tilt-y', ry);
+                    card.style.setProperty('--glare-x', (x * 100).toFixed(1) + '%');
+                    card.style.setProperty('--glare-y', (y * 100).toFixed(1) + '%');
+                });
+            });
+            card.addEventListener('mouseleave', () => {
+                if (rafId) cancelAnimationFrame(rafId);
+                card.style.setProperty('--tilt-x', '0deg');
+                card.style.setProperty('--tilt-y', '0deg');
+                card.style.setProperty('--glare-x', '50%');
+                card.style.setProperty('--glare-y', '20%');
+            });
+        });
+    });
+})();

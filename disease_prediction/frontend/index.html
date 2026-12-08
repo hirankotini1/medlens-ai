@@ -114,7 +114,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261208_v6">
+    <link rel="stylesheet" href="style.css?v=20261209_v9">
     <script>window.AVENQRA_PORTAL_MODE = "patient";</script>
 </head>
 <body class="portal-patient">
@@ -132,25 +132,25 @@
 
         <nav class="nav-links">
             <a href="javascript:void(0)" onclick="switchView('home')" class="nav-btn active" id="tab-home" title="Patient Home &amp; Health Services">
-                <span class="material-symbols-outlined">home</span> HOME
+                <span class="material-symbols-outlined">home</span> Home
             </a>
             <a href="javascript:void(0)" onclick="switchView('voice-case-taking')" class="nav-btn" id="tab-voice-case-taking" title="AI Symptom Intake &amp; Case Taking (Voice + Multilingual)">
-                <span class="material-symbols-outlined">clinical_notes</span> SYMPTOM CHECK
+                <span class="material-symbols-outlined">clinical_notes</span> Symptoms
             </a>
             <a href="javascript:void(0)" onclick="switchView('analyzer')" class="nav-btn" id="tab-analyzer" title="Upload &amp; Understand Blood / Lab Reports">
-                <span class="material-symbols-outlined">biotech</span> REPORT ANALYZER
+                <span class="material-symbols-outlined">biotech</span> Lab Analyzer
             </a>
             <a href="javascript:void(0)" onclick="switchView('sandbox')" class="nav-btn" id="tab-sandbox" title="Preventive Disease Risk Screening">
-                <span class="material-symbols-outlined">query_stats</span> DISEASE SCREENING
+                <span class="material-symbols-outlined">query_stats</span> Risk Check
             </a>
             <a href="javascript:void(0)" onclick="switchView('patient')" class="nav-btn" id="tab-patient" title="My Medical Records, Lab Reports &amp; Prescriptions">
-                <span class="material-symbols-outlined">person</span> MY RECORDS
+                <span class="material-symbols-outlined">person</span> Records
             </a>
 
             <!-- Patient Care Services Dropdown -->
             <div class="nav-dropdown" id="nav-portals-dropdown">
                 <button type="button" class="nav-btn nav-dropdown-toggle" id="tab-portals-toggle" onclick="toggleNavDropdown(event)" title="Teleconsultation, OPD Waiting Queue &amp; Digital Prescriptions">
-                    <span class="material-symbols-outlined">medical_services</span> CARE SERVICES
+                    <span class="material-symbols-outlined">medical_services</span> Services
                     <span class="material-symbols-outlined" style="font-size: 18px; margin-left: 2px;">arrow_drop_down</span>
                 </button>
                 <div class="nav-dropdown-menu" id="nav-dropdown-menu">
@@ -192,18 +192,18 @@
                 </div>
             </div>
 
-            <button type="button" class="nav-btn nav-help-btn" onclick="openHelpCenterModal()" title="Patient Guide, FAQs &amp; Interactive Demos" style="padding: 6px 14px; font-size: 0.82rem; font-weight: 700; border-radius: 9px; border: 1.5px solid #cbd5e1; background: #ffffff; color: #0284c7; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; transition: all 0.2s ease;">
-                <span class="material-symbols-outlined" style="font-size: 18px; color: #0284c7;">help_center</span>
-                <span>HELP &amp; DEMOS</span>
+            <button type="button" class="nav-btn nav-help-btn" onclick="openHelpCenterModal()" title="Patient Guide, FAQs &amp; Interactive Demos" style="padding: 6px 12px; font-size: 0.78rem; font-weight: 700; border-radius: 9px; border: 1.5px solid #cbd5e1; background: #ffffff; color: #0284c7; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; transition: all 0.2s ease;">
+                <span class="material-symbols-outlined" style="font-size: 17px; color: #0284c7;">help_center</span>
+                <span>Help</span>
             </button>
 
-            <button type="button" class="btn-primary" onclick="openPatientRegistrationModal()" style="background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%); padding: 7px 16px; font-size: 0.82rem; font-weight: 900; letter-spacing: 0.05em; text-transform: uppercase; border-radius: 9px; box-shadow: 0 4px 14px rgba(2, 132, 199, 0.35); display: inline-flex; align-items: center; gap: 6px; border: none; cursor: pointer; color: white; white-space: nowrap; margin-left: 2px;" title="Book outpatient consultation &amp; get appointment token">
-                <span class="material-symbols-outlined" style="font-size: 17px;">calendar_month</span> <span class="doc-btn-text">BOOK APPOINTMENT</span>
+            <button type="button" class="btn-primary" onclick="openPatientRegistrationModal()" style="background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%); padding: 7px 14px; font-size: 0.78rem; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; border-radius: 9px; box-shadow: 0 4px 14px rgba(2, 132, 199, 0.35); display: inline-flex; align-items: center; gap: 5px; border: none; cursor: pointer; color: white; white-space: nowrap; margin-left: 2px;" title="Book outpatient consultation &amp; get appointment token">
+                <span class="material-symbols-outlined" style="font-size: 16px;">calendar_month</span> <span class="doc-btn-text">Book Visit</span>
             </button>
 
             <a href="/hospital" onclick="event.preventDefault(); promptHospitalPortalAccess('/hospital');" class="portal-switch-pill to-hospital" title="For Doctors &amp; Hospital Staff Portal (Password Protected)">
                 <span class="material-symbols-outlined" style="font-size: 16px;">local_hospital</span>
-                <span>Doctor &amp; Staff Portal &rarr;</span>
+                <span>Staff Portal &rarr;</span>
             </a>
 
             <select id="global-lang-select" style="display: none;" aria-hidden="true">
@@ -358,6 +358,34 @@
 <main>
 <section id="view-home" class="section-view active">
 
+            <!-- MOBILE APP QUICK-ACTION STORY RAIL -->
+            <div class="mobile-quick-rail" aria-label="Quick Patient Actions">
+                <button type="button" class="mobile-rail-chip accent" onclick="switchView('voice-case-taking')">
+                    <span class="material-symbols-outlined">clinical_notes</span>
+                    <span>Check Symptoms</span>
+                </button>
+                <button type="button" class="mobile-rail-chip" onclick="switchView('analyzer')">
+                    <span class="material-symbols-outlined">biotech</span>
+                    <span>Lab Report</span>
+                </button>
+                <button type="button" class="mobile-rail-chip" onclick="openPatientRegistrationModal()">
+                    <span class="material-symbols-outlined">calendar_month</span>
+                    <span>Book Visit</span>
+                </button>
+                <button type="button" class="mobile-rail-chip" onclick="openOpdQueueBoardModal()">
+                    <span class="material-symbols-outlined">schedule</span>
+                    <span>Wait Queue</span>
+                </button>
+                <button type="button" class="mobile-rail-chip" onclick="openPrescriptionModal()">
+                    <span class="material-symbols-outlined">receipt_long</span>
+                    <span>My Rx</span>
+                </button>
+                <button type="button" class="mobile-rail-chip" onclick="openTelemedicineModal()">
+                    <span class="material-symbols-outlined">videocam</span>
+                    <span>Video Visit</span>
+                </button>
+            </div>
+
             <!-- PROMINENT EMERGENCY CALLOUT BANNER (RESPONSIVE: SLIM MOBILE STRIP & SPACIOUS DESKTOP) -->
             <div class="emergency-alert-banner">
                 <div class="emergency-content-left">
@@ -424,6 +452,11 @@
 
             <!-- 1. PATIENT HERO SECTION -->
             <div class="ml-hero-section">
+                <div class="hero-aurora-mesh" aria-hidden="true">
+                    <div class="hero-aurora-blob blob-1"></div>
+                    <div class="hero-aurora-blob blob-2"></div>
+                    <div class="hero-aurora-blob blob-3"></div>
+                </div>
                 <div class="ml-hero-grid">
                     <div>
                         <div class="hero-badge-row" style="margin-bottom: 10px;">
@@ -495,41 +528,67 @@
                         </div>
                     </div>
 
-                    <!-- Right Column: Quick Patient Record Access Card -->
-                    <div class="ml-quick-access-card">
-                        <div class="card-scanner-laser"></div>
-                        <div class="quick-access-header" style="margin-bottom: 14px;">
-                            <div class="security-vault-icon">
-                                <span class="material-symbols-outlined">lock</span>
-                                <div class="vault-beacon-ring"></div>
-                            </div>
-                            <div>
-                                <h3 class="vault-title">MY HEALTH VAULT</h3>
-                                <div class="vault-subtitle">LAB REPORTS &amp; DOCTOR PRESCRIPTIONS</div>
+                    <!-- Right Column: 3D Holographic Core + Quick Patient Record Access Card -->
+                    <div class="hero-right-3d-stack">
+                        <div class="avenqra-3d-stage">
+                            <div class="avenqra-3d-card">
+                                <div class="avenqra-3d-core" aria-hidden="true">
+                                    <div class="core-ring core-ring-1"></div>
+                                    <div class="core-ring core-ring-2"></div>
+                                    <div class="core-ring core-ring-3"></div>
+                                    <div class="core-crystal">
+                                        <span class="material-symbols-outlined" style="font-size: 19px;">neurology</span>
+                                    </div>
+                                </div>
+                                <div class="core-stage-meta">
+                                    <div class="core-stage-title">
+                                        <span>Avenqra 3D Health Core</span>
+                                        <span class="core-live-badge">LIVE SYNC</span>
+                                    </div>
+                                    <div class="core-float-pills">
+                                        <span class="core-float-pill">AI Symptom Triage</span>
+                                        <span class="core-float-pill">Lab Biomarker Sync</span>
+                                        <span class="core-float-pill">256-Bit Vault</span>
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                        <div class="vault-form">
-                            <div>
-                                <label class="vault-label">PATIENT ID</label>
-                                <input type="text" id="hero-pat-id" class="patient-lookup-input" placeholder="e.g. PAT-1001" autocomplete="username">
+
+                        <div class="ml-quick-access-card">
+                            <div class="card-scanner-laser"></div>
+                            <div class="quick-access-header" style="margin-bottom: 14px;">
+                                <div class="security-vault-icon">
+                                    <span class="material-symbols-outlined">lock</span>
+                                    <div class="vault-beacon-ring"></div>
+                                </div>
+                                <div>
+                                    <h3 class="vault-title">MY HEALTH VAULT</h3>
+                                    <div class="vault-subtitle">LAB REPORTS &amp; DOCTOR PRESCRIPTIONS</div>
+                                </div>
                             </div>
-                            <div>
-                                <label class="vault-label">SECURITY PIN</label>
-                                <input type="password" id="hero-pat-pin" class="patient-lookup-input" placeholder="e.g. PIN-1001" autocomplete="current-password">
-                            </div>
-                            <button type="button" class="vault-submit-btn" onclick="handleHeroPatientLogin()">
-                                <span class="material-symbols-outlined">lock_open</span>
-                                <span>Access My Health Records</span>
-                            </button>
-                            <div class="hero-demo-quick-row">
-                                <span class="hero-demo-quick-label">1-Click Sample:</span>
-                                <button type="button" class="hero-demo-pill-btn" onclick="document.getElementById('hero-pat-id').value='PAT-1001'; document.getElementById('hero-pat-pin').value='PIN-1001'; handleHeroPatientLogin();" title="Sign in as sample patient PAT-1001">
-                                    ⚡ Try Patient (PAT-1001)
+                            <div class="vault-form">
+                                <div>
+                                    <label class="vault-label">PATIENT ID</label>
+                                    <input type="text" id="hero-pat-id" class="patient-lookup-input" placeholder="e.g. PAT-1001" autocomplete="username">
+                                </div>
+                                <div>
+                                    <label class="vault-label">SECURITY PIN</label>
+                                    <input type="password" id="hero-pat-pin" class="patient-lookup-input" placeholder="e.g. PIN-1001" autocomplete="current-password">
+                                </div>
+                                <button type="button" class="vault-submit-btn" onclick="handleHeroPatientLogin()">
+                                    <span class="material-symbols-outlined">lock_open</span>
+                                    <span>Access My Health Records</span>
                                 </button>
-                            </div>
-                            <div class="vault-footer">
-                                <a href="javascript:void(0)" onclick="openPatientRegistrationModal()" class="vault-register-link">New patient? Book &amp; register &rarr;</a>
-                                <span class="vault-encryption-badge">🔒 Private Vault</span>
+                                <div class="hero-demo-quick-row">
+                                    <span class="hero-demo-quick-label">1-Click Sample:</span>
+                                    <button type="button" class="hero-demo-pill-btn" onclick="document.getElementById('hero-pat-id').value='PAT-1001'; document.getElementById('hero-pat-pin').value='PIN-1001'; handleHeroPatientLogin();" title="Sign in as sample patient PAT-1001">
+                                        ⚡ Try Patient (PAT-1001)
+                                    </button>
+                                </div>
+                                <div class="vault-footer">
+                                    <a href="javascript:void(0)" onclick="openPatientRegistrationModal()" class="vault-register-link">New patient? Book &amp; register &rarr;</a>
+                                    <span class="vault-encryption-badge">🔒 Private Vault</span>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -546,6 +605,13 @@
                     <p class="task-section-desc">
                         Choose a patient service below to check symptoms in your language, understand lab test reports, track appointments, or view your verified medical records.
                     </p>
+                </div>
+
+                <div style="text-align: center;">
+                    <div class="mobile-swipe-hint">
+                        <span class="material-symbols-outlined" style="font-size: 16px;">swipe</span>
+                        <span>Swipe service cards &rarr;</span>
+                    </div>
                 </div>
 
                 <div class="task-card-grid" id="main-task-card-grid">
@@ -4315,7 +4381,7 @@
         <span class="floating-help-text">Help &amp; Demos</span>
     </div>
 
-    <script src="app.js?v=20261209_v8"></script>
+    <script src="app.js?v=20261209_v9"></script>
     <script src="voice_service.js?v=20260920_v1"></script>
     <script src="case_taking.js?v=20260920_v1"></script>
     <script src="voice_case_taking.js?v=20260920_v1"></script>

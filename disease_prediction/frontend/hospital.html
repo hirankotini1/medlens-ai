@@ -114,7 +114,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261208_v6">
+    <link rel="stylesheet" href="style.css?v=20261209_v9">
     <script>window.AVENQRA_PORTAL_MODE = "hospital";</script>
 </head>
 <body class="portal-hospital">
@@ -355,6 +355,34 @@
 <main>
 <section id="view-home" class="section-view active">
 
+            <!-- MOBILE APP QUICK-ACTION TEAM STORY RAIL -->
+            <div class="mobile-quick-rail" aria-label="Quick Clinical Team Actions">
+                <button type="button" class="mobile-rail-chip accent" onclick="switchView('admin')">
+                    <span class="material-symbols-outlined">stethoscope</span>
+                    <span>Doctor Desk</span>
+                </button>
+                <button type="button" class="mobile-rail-chip" onclick="quickLaunchStaffRole('REC001', 'Staff@2026')">
+                    <span class="material-symbols-outlined">how_to_reg</span>
+                    <span>Front Desk</span>
+                </button>
+                <button type="button" class="mobile-rail-chip" onclick="quickLaunchStaffRole('LAB001', 'Staff@2026')">
+                    <span class="material-symbols-outlined">biotech</span>
+                    <span>Lab Queue</span>
+                </button>
+                <button type="button" class="mobile-rail-chip" onclick="quickLaunchStaffRole('WARD001', 'Staff@2026')">
+                    <span class="material-symbols-outlined">hotel</span>
+                    <span>Bed Map</span>
+                </button>
+                <button type="button" class="mobile-rail-chip" onclick="openOpdQueueBoardModal()">
+                    <span class="material-symbols-outlined">queue</span>
+                    <span>Wait TV</span>
+                </button>
+                <button type="button" class="mobile-rail-chip" onclick="openPrescriptionModal()">
+                    <span class="material-symbols-outlined">receipt_long</span>
+                    <span>Write Rx</span>
+                </button>
+            </div>
+
             <!-- CALM LIVE HOSPITAL STATUS BAR -->
             <div class="emergency-alert-banner">
                 <div class="emergency-content-left">
@@ -413,6 +441,11 @@
 
             <!-- 1. HOSPITAL & DOCTOR CLEAN WORKSPACE HERO -->
             <div class="ml-hero-section">
+                <div class="hero-aurora-mesh" aria-hidden="true">
+                    <div class="hero-aurora-blob blob-1"></div>
+                    <div class="hero-aurora-blob blob-2"></div>
+                    <div class="hero-aurora-blob blob-3"></div>
+                </div>
                 <div class="ml-hero-grid">
                     <div>
                         <div class="hero-badge-row" style="margin-bottom: 10px;">
@@ -489,8 +522,33 @@
                         </div>
                     </div>
 
-                    <!-- Right Column: Clean High-Contrast Sign-In Card -->
-                    <div class="ml-quick-access-card">
+                    <!-- Right Column: 3D Clinical Command Stage + Clean High-Contrast Sign-In Card -->
+                    <div class="hero-right-3d-stack">
+                        <div class="avenqra-3d-stage">
+                            <div class="avenqra-3d-card">
+                                <div class="avenqra-3d-core" aria-hidden="true">
+                                    <div class="core-ring core-ring-1"></div>
+                                    <div class="core-ring core-ring-2"></div>
+                                    <div class="core-ring core-ring-3"></div>
+                                    <div class="core-crystal">
+                                        <span class="material-symbols-outlined" style="font-size: 19px;">local_hospital</span>
+                                    </div>
+                                </div>
+                                <div class="core-stage-meta">
+                                    <div class="core-stage-title">
+                                        <span>3D Clinical Command</span>
+                                        <span class="core-live-badge">4-ROLE SYNC</span>
+                                    </div>
+                                    <div class="core-float-pills">
+                                        <span class="core-float-pill">Live OPD Sync</span>
+                                        <span class="core-float-pill">Digital e-Rx</span>
+                                        <span class="core-float-pill">4-Role Beds</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="ml-quick-access-card">
                         <div class="card-scanner-laser"></div>
                         <div class="quick-access-header" style="margin-bottom: 14px;">
                             <div class="security-vault-icon">
@@ -568,6 +626,7 @@
                             </button>
                         </div>
                     </div>
+                    </div>
                 </div>
             </div>
 
@@ -597,6 +656,13 @@
                     </div>
                     <div id="home-role-hint">
                         Showing every hospital workspace below — click a tab above to narrow by Doctor or Hospital Staff tasks.
+                    </div>
+                </div>
+
+                <div style="text-align: center;">
+                    <div class="mobile-swipe-hint">
+                        <span class="material-symbols-outlined" style="font-size: 16px;">swipe</span>
+                        <span>Swipe clinical tools &rarr;</span>
                     </div>
                 </div>
 
@@ -5124,7 +5190,7 @@
         <span class="floating-help-text">Quick Guide</span>
     </div>
 
-    <script src="app.js?v=20261209_v8"></script>
+    <script src="app.js?v=20261209_v9"></script>
     <script src="case_taking.js?v=20260920_v1"></script>
 </body>
 </html>
