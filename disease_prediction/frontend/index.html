@@ -114,7 +114,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261209_v9">
+    <link rel="stylesheet" href="style.css?v=20261209_v10">
     <script>window.AVENQRA_PORTAL_MODE = "patient";</script>
 </head>
 <body class="portal-patient">
@@ -201,7 +201,7 @@
                 <span class="material-symbols-outlined" style="font-size: 16px;">calendar_month</span> <span class="doc-btn-text">Book Visit</span>
             </button>
 
-            <a href="/hospital" onclick="event.preventDefault(); promptHospitalPortalAccess('/hospital');" class="portal-switch-pill to-hospital" title="For Doctors &amp; Hospital Staff Portal (Password Protected)">
+            <a href="/hospital" onclick="if (window.promptHospitalPortalAccess) { event.preventDefault(); window.promptHospitalPortalAccess('/hospital'); }" class="portal-switch-pill to-hospital" title="For Doctors &amp; Hospital Staff Portal (Password Protected)">
                 <span class="material-symbols-outlined" style="font-size: 16px;">local_hospital</span>
                 <span>Staff Portal &rarr;</span>
             </a>
@@ -327,7 +327,7 @@
                         <span class="drawer-link-desc">Patient guides &amp; 1-click demos</span>
                     </div>
                 </a>
-                <a href="/hospital" onclick="event.preventDefault(); closeMobileNavDrawer(); promptHospitalPortalAccess('/hospital');" class="mobile-drawer-link">
+                <a href="/hospital" onclick="if (typeof closeMobileNavDrawer === 'function') closeMobileNavDrawer(); if (window.promptHospitalPortalAccess) { event.preventDefault(); window.promptHospitalPortalAccess('/hospital'); }" class="mobile-drawer-link">
                     <span class="drawer-link-icon doctor-bg"><span class="material-symbols-outlined">local_hospital</span></span>
                     <div class="drawer-link-info">
                         <span class="drawer-link-title">Doctors &amp; Hospital Staff Portal &rarr;</span>
@@ -4331,7 +4331,7 @@
             <div>
                 <h4 style="color: #ffffff; font-size: 0.92rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 14px;">Healthcare Staff &amp; Resources</h4>
                 <ul style="list-style: none; display: flex; flex-direction: column; gap: 9px; padding: 0;">
-                    <li><a href="/hospital" onclick="event.preventDefault(); promptHospitalPortalAccess('/hospital');" style="color: #38bdf8; text-decoration: none; font-size: 0.88rem; font-weight: 700;">Doctors &amp; Hospital Staff Website &rarr;</a></li>
+                    <li><a href="/hospital" onclick="if (window.promptHospitalPortalAccess) { event.preventDefault(); window.promptHospitalPortalAccess('/hospital'); }" style="color: #38bdf8; text-decoration: none; font-size: 0.88rem; font-weight: 700;">Doctors &amp; Hospital Staff Website &rarr;</a></li>
                     <li><a href="/product.html" style="color: #94a3b8; text-decoration: none; font-size: 0.88rem;">How Avenqra Works</a></li>
                     <li><a href="javascript:void(0)" onclick="switchView('symptoms')" style="color: #94a3b8; text-decoration: none; font-size: 0.88rem;">Symptoms AI Assistant</a></li>
                     <li><a href="javascript:void(0)" onclick="switchView('about')" style="color: #94a3b8; text-decoration: none; font-size: 0.88rem;">Privacy &amp; Safety Standards</a></li>
@@ -4381,7 +4381,7 @@
         <span class="floating-help-text">Help &amp; Demos</span>
     </div>
 
-    <script src="app.js?v=20261209_v9"></script>
+    <script src="app.js?v=20261209_v10"></script>
     <script src="voice_service.js?v=20260920_v1"></script>
     <script src="case_taking.js?v=20260920_v1"></script>
     <script src="voice_case_taking.js?v=20260920_v1"></script>
