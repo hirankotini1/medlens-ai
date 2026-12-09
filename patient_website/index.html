@@ -114,10 +114,11 @@
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261209_v10">
+    <link rel="stylesheet" href="style.css?v=20261209_v11">
     <script>window.AVENQRA_PORTAL_MODE = "patient";</script>
 </head>
 <body class="portal-patient">
+    <div id="avenqra-scroll-progress" aria-hidden="true"></div>
 
     <header class="top-navbar">
         <div class="brand-logo" onclick="switchView('home')">
@@ -448,6 +449,7 @@
                     <div class="hero-aurora-blob blob-2"></div>
                     <div class="hero-aurora-blob blob-3"></div>
                 </div>
+                <canvas class="hero-3d-canvas" aria-hidden="true"></canvas>
                 <div class="ml-hero-grid">
                     <div>
                         <div class="hero-badge-row" style="margin-bottom: 10px;">
@@ -526,10 +528,7 @@
                                 <div class="avenqra-3d-core" aria-hidden="true">
                                     <div class="core-ring core-ring-1"></div>
                                     <div class="core-ring core-ring-2"></div>
-                                    <div class="core-ring core-ring-3"></div>
-                                    <div class="core-crystal">
-                                        <span class="material-symbols-outlined" style="font-size: 19px;">neurology</span>
-                                    </div>
+                                    <canvas class="avenqra-dna-canvas" aria-hidden="true"></canvas>
                                 </div>
                                 <div class="core-stage-meta">
                                     <div class="core-stage-title">
@@ -763,6 +762,7 @@
                         </button>
                     </div>
                 </div>
+                <div class="mobile-deck-dots" id="mobile-deck-dots" aria-hidden="true"></div>
             </div>
 
             <!-- QUICK ACTIONS ROW: SEARCH & FIND REPORTS -->
@@ -4372,8 +4372,8 @@
         <span class="floating-help-text">Help &amp; Demos</span>
     </div>
 
-    <script src="config.js?v=20261209_v10"></script>
-    <script src="app.js?v=20261209_v10"></script>
+    <script src="config.js?v=20261209_v11"></script>
+    <script src="app.js?v=20261209_v11"></script>
     <script src="voice_service.js?v=20260920_v1"></script>
     <script src="case_taking.js?v=20260920_v1"></script>
     <script src="voice_case_taking.js?v=20260920_v1"></script>

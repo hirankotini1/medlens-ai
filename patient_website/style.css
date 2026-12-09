@@ -15049,3 +15049,412 @@ body.portal-patient .ml-hero-buttons {
         transform: none !important;
     }
 }
+
+/* ============================================================================
+   SPATIAL OBSIDIAN 3D BIOMEDICAL HERO + KINETIC GLASSMORPHISM + MOBILE BUTTER UX
+   ============================================================================ */
+
+/* Top Scroll Progress Beam */
+#avenqra-scroll-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 3px;
+    width: 0%;
+    z-index: 99999;
+    background: linear-gradient(90deg, #38bdf8, #34d399, #818cf8);
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+    pointer-events: none;
+    transition: width 60ms linear;
+}
+
+/* Full-Bleed Deep-Space Obsidian Spatial Hero Canvas Stage */
+#view-home .ml-hero-section {
+    background:
+        radial-gradient(ellipse 80% 60% at 15% 15%, rgba(14, 165, 233, 0.24), transparent 60%),
+        radial-gradient(ellipse 70% 55% at 85% 80%, rgba(16, 185, 129, 0.16), transparent 60%),
+        linear-gradient(135deg, #040b1a 0%, #091836 48%, #071e38 100%) !important;
+    border: 1.5px solid rgba(56, 189, 248, 0.30) !important;
+    box-shadow:
+        0 28px 64px -18px rgba(2, 12, 34, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+    color: #f8fafc !important;
+}
+
+/* Architectural Sub-Grid Texture inside Hero */
+#view-home .ml-hero-section::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.07) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.07) 1px, transparent 1px);
+    background-size: 38px 38px;
+    mask-image: radial-gradient(circle at 50% 45%, black 35%, transparent 92%);
+    -webkit-mask-image: radial-gradient(circle at 50% 45%, black 35%, transparent 92%);
+    pointer-events: none;
+    z-index: 0;
+}
+
+/* Live 3D Particle Sphere + Neural Synapses Canvas */
+.hero-3d-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.92;
+}
+
+/* Upgraded Aurora Blobs inside Obsidian Hero */
+#view-home .hero-aurora-blob.blob-1 {
+    opacity: 0.65;
+    background: radial-gradient(circle, rgba(56, 189, 248, 0.42), transparent 68%);
+}
+
+#view-home .hero-aurora-blob.blob-2 {
+    opacity: 0.55;
+    background: radial-gradient(circle, rgba(52, 211, 153, 0.35), transparent 68%);
+}
+
+#view-home .hero-aurora-blob.blob-3 {
+    opacity: 0.50;
+    background: radial-gradient(circle, rgba(129, 140, 248, 0.36), transparent 68%);
+}
+
+/* Dark-Glass Tagline Pill */
+#view-home .ml-hero-section .ml-tagline {
+    background: rgba(15, 36, 74, 0.72) !important;
+    border: 1px solid rgba(56, 189, 248, 0.45) !important;
+    color: #e0f2fe !important;
+    backdrop-filter: blur(12px) !important;
+    box-shadow: 0 6px 20px rgba(2, 132, 199, 0.28) !important;
+}
+
+#view-home .ml-hero-section .ml-tagline .material-symbols-outlined {
+    color: #34d399 !important;
+}
+
+/* Flowing Kinetic Bioluminescent Hero Typography */
+@keyframes heroTextShimmer {
+    0%   { background-position: 0% 50%; }
+    50%  { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
+
+#view-home .ml-hero-section .ml-hero-title {
+    background: linear-gradient(90deg, #ffffff 0%, #7dd3fc 32%, #5eead4 64%, #a5b4fc 85%, #ffffff 100%) !important;
+    background-size: 220% auto !important;
+    -webkit-background-clip: text !important;
+    -webkit-text-fill-color: transparent !important;
+    animation: heroTextShimmer 8s ease infinite;
+    filter: drop-shadow(0 6px 24px rgba(56, 189, 248, 0.25)) !important;
+}
+
+#view-home .ml-hero-section .ml-hero-subtitle {
+    background: linear-gradient(90deg, #bae6fd 0%, #6ee7b7 100%) !important;
+    -webkit-background-clip: text !important;
+    -webkit-text-fill-color: transparent !important;
+}
+
+#view-home .ml-hero-section .ml-hero-desc {
+    color: #cbd5e1 !important;
+}
+
+/* Luminous Dark-Glass Secondary Hero Buttons */
+#view-home .ml-hero-section .ml-btn-outline {
+    background: rgba(255, 255, 255, 0.10) !important;
+    border: 1.5px solid rgba(125, 211, 252, 0.55) !important;
+    color: #ffffff !important;
+    backdrop-filter: blur(12px) !important;
+    box-shadow: 0 8px 22px rgba(2, 132, 199, 0.22) !important;
+}
+
+#view-home .ml-hero-section .ml-btn-outline:hover {
+    background: rgba(56, 189, 248, 0.22) !important;
+    border-color: #7dd3fc !important;
+    color: #ffffff !important;
+}
+
+#view-home .ml-hero-section .ml-btn-tertiary {
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1.5px solid rgba(255, 255, 255, 0.22) !important;
+    color: #e2e8f0 !important;
+    backdrop-filter: blur(12px) !important;
+}
+
+#view-home .ml-hero-section .ml-btn-tertiary:hover {
+    background: rgba(255, 255, 255, 0.16) !important;
+    border-color: rgba(255, 255, 255, 0.42) !important;
+    color: #ffffff !important;
+}
+
+/* Luminous Quick Tools Strip inside Obsidian Hero */
+#view-home .ml-hero-section .hosp-qt-label {
+    color: #93c5fd !important;
+}
+
+#view-home .ml-hero-section .hosp-qt-btn {
+    background: rgba(15, 34, 70, 0.72) !important;
+    border: 1px solid rgba(125, 211, 252, 0.30) !important;
+    color: #f1f5f9 !important;
+    backdrop-filter: blur(10px) !important;
+}
+
+#view-home .ml-hero-section .hosp-qt-btn:hover {
+    background: rgba(2, 132, 199, 0.35) !important;
+    border-color: #38bdf8 !important;
+    color: #ffffff !important;
+    transform: translateY(-2px);
+}
+
+/* Spatial Glass Stats Strip inside Patient Hero */
+#view-home .ml-hero-section .ml-stats-strip {
+    border-top: 1px solid rgba(148, 163, 184, 0.22) !important;
+}
+
+#view-home .ml-hero-section .ml-stat-item {
+    background: rgba(11, 25, 56, 0.72) !important;
+    border: 1px solid rgba(125, 211, 252, 0.24) !important;
+    backdrop-filter: blur(12px) !important;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28) !important;
+}
+
+#view-home .ml-hero-section .ml-stat-item:hover {
+    transform: translateY(-3px) !important;
+    border-color: rgba(56, 189, 248, 0.6) !important;
+}
+
+#view-home .ml-hero-section .ml-stat-item.stat-cyan .ml-stat-number { color: #38bdf8 !important; }
+#view-home .ml-hero-section .ml-stat-item.stat-emerald .ml-stat-number { color: #34d399 !important; }
+#view-home .ml-hero-section .ml-stat-item.stat-purple .ml-stat-number { color: #c084fc !important; }
+#view-home .ml-hero-section .ml-stat-item.stat-amber .ml-stat-number { color: #fbbf24 !important; }
+
+#view-home .ml-hero-section .ml-stat-label {
+    color: #cbd5e1 !important;
+}
+
+/* Hospital 2x2 Spatial Glass Department Tiles inside Hero */
+#view-home .ml-hero-section .hosp-dept-card {
+    background: rgba(13, 30, 64, 0.72) !important;
+    border: 1px solid rgba(125, 211, 252, 0.24) !important;
+    backdrop-filter: blur(14px) !important;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}
+
+#view-home .ml-hero-section .hosp-dept-card:hover {
+    background: rgba(18, 43, 88, 0.88) !important;
+    border-color: #38bdf8 !important;
+    transform: translateY(-3px) scale(1.01) !important;
+    box-shadow: 0 16px 34px rgba(2, 132, 199, 0.34) !important;
+}
+
+#view-home .ml-hero-section .hosp-dept-info strong {
+    color: #ffffff !important;
+}
+
+#view-home .ml-hero-section .hosp-dept-info span {
+    color: #bae6fd !important;
+}
+
+#view-home .ml-hero-section .hosp-dept-arrow {
+    color: #7dd3fc !important;
+}
+
+/* Upgraded 3D Double-Helix DNA Holo-Visor Stage */
+.avenqra-3d-card {
+    padding: 15px 16px !important;
+    background: linear-gradient(135deg, rgba(11, 31, 68, 0.92) 0%, rgba(12, 62, 114, 0.85) 60%, rgba(6, 95, 145, 0.85) 100%) !important;
+    border: 1.5px solid rgba(56, 189, 248, 0.48) !important;
+    box-shadow:
+        0 20px 44px -12px rgba(2, 132, 199, 0.55),
+        0 0 28px rgba(56, 189, 248, 0.20),
+        inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+    backdrop-filter: blur(16px);
+}
+
+.avenqra-3d-core {
+    width: 80px !important;
+    height: 80px !important;
+}
+
+.avenqra-dna-canvas {
+    position: relative;
+    width: 76px;
+    height: 76px;
+    z-index: 2;
+    pointer-events: none;
+    transform: translateZ(20px);
+}
+
+/* Illuminated High-Contrast Right Vault Card Framed Against Obsidian Space */
+#view-home .ml-hero-section .ml-quick-access-card {
+    background: rgba(255, 255, 255, 0.97) !important;
+    border: 1.5px solid rgba(125, 211, 252, 0.72) !important;
+    box-shadow:
+        0 26px 56px -14px rgba(0, 0, 0, 0.55),
+        0 0 32px rgba(56, 189, 248, 0.22) !important;
+}
+
+/* Spatial Spotlight & 3D Depth on Task Action Cards Below Hero */
+.task-action-card,
+.ml-action-card {
+    --spot-x: 50%;
+    --spot-y: 50%;
+    position: relative;
+    overflow: hidden;
+    transform: perspective(900px) rotateX(var(--card-rx, 0deg)) rotateY(var(--card-ry, 0deg));
+    transition: transform 0.22s ease-out, box-shadow 0.25s ease, border-color 0.25s ease !important;
+}
+
+.task-action-card::after,
+.ml-action-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(280px circle at var(--spot-x) var(--spot-y), rgba(56, 189, 248, 0.11), transparent 70%);
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    pointer-events: none;
+}
+
+.task-action-card:hover::after,
+.ml-action-card:hover::after {
+    opacity: 1;
+}
+
+/* Mobile Swipe Deck Interactive Pagination Dots (hidden on desktop) */
+.mobile-deck-dots {
+    display: none;
+}
+
+@media (max-width: 900px) {
+    /* Harmonize Floating Capsule Dock with Obsidian Spatial Aesthetic */
+    .mobile-bottom-nav {
+        background: rgba(8, 19, 41, 0.92) !important;
+        border: 1px solid rgba(56, 189, 248, 0.35) !important;
+        box-shadow: 0 18px 40px rgba(2, 10, 28, 0.45), 0 0 22px rgba(56, 189, 248, 0.16) !important;
+    }
+
+    .mobile-bottom-nav .mob-nav-btn {
+        color: #cbd5e1 !important;
+    }
+
+    .mobile-bottom-nav .mob-nav-btn.active {
+        color: #38bdf8 !important;
+    }
+
+    .mobile-bottom-nav .mob-hero-circle {
+        box-shadow: 0 8px 22px rgba(2, 132, 199, 0.55), 0 0 0 3px rgba(8, 19, 41, 0.95) !important;
+    }
+
+    /* Dark Obsidian Hero Mobile Optimization */
+    #view-home .ml-hero-section {
+        border-radius: 22px !important;
+        padding: 20px 16px !important;
+        margin-bottom: 18px !important;
+    }
+
+    #view-home .ml-hero-section .ml-hero-title {
+        font-size: clamp(1.75rem, 7.2vw, 2.35rem) !important;
+        margin-bottom: 8px !important;
+    }
+
+    #view-home .ml-hero-section .ml-hero-subtitle {
+        font-size: 0.98rem !important;
+        margin-bottom: 10px !important;
+    }
+
+    #view-home .ml-hero-section .ml-hero-desc {
+        font-size: 0.88rem !important;
+        line-height: 1.5 !important;
+        margin-bottom: 14px !important;
+    }
+
+    #view-home .ml-hero-section .hospital-dept-grid {
+        grid-template-columns: 1fr 1fr !important;
+        gap: 9px !important;
+    }
+
+    #view-home .ml-hero-section .hosp-dept-card {
+        padding: 11px 10px !important;
+        gap: 8px !important;
+        border-radius: 14px !important;
+    }
+
+    #view-home .ml-hero-section .hosp-dept-icon {
+        width: 34px !important;
+        height: 34px !important;
+        border-radius: 10px !important;
+    }
+
+    #view-home .ml-hero-section .hosp-dept-info strong {
+        font-size: 0.78rem !important;
+    }
+
+    #view-home .ml-hero-section .hosp-dept-info span,
+    #view-home .ml-hero-section .hosp-dept-arrow {
+        display: none !important;
+    }
+
+    #view-home .ml-hero-section .ml-stats-strip {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 8px !important;
+        margin-top: 14px !important;
+        padding-top: 14px !important;
+    }
+
+    #view-home .ml-hero-section .ml-stat-item {
+        min-width: 0 !important;
+        padding: 10px 12px !important;
+    }
+
+    #view-home .avenqra-3d-core {
+        width: 66px !important;
+        height: 66px !important;
+    }
+
+    .avenqra-dna-canvas {
+        width: 62px !important;
+        height: 62px !important;
+    }
+}
+
+@media (max-width: 640px) {
+    /* Live Interactive Pagination Dots below Horizontal Card Carousel */
+    .mobile-deck-dots {
+        display: flex !important;
+        justify-content: center;
+        align-items: center;
+        gap: 7px;
+        margin: -6px 0 20px 0;
+    }
+
+    .mobile-deck-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: #cbd5e1;
+        border: none;
+        padding: 0;
+        cursor: pointer;
+        transition: width 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.25s ease;
+    }
+
+    .mobile-deck-dot.active {
+        width: 24px;
+        background: linear-gradient(90deg, #0284c7, #10b981);
+        box-shadow: 0 2px 8px rgba(2, 132, 199, 0.35);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #view-home .ml-hero-section .ml-hero-title {
+        animation: none !important;
+    }
+    .task-action-card, .ml-action-card {
+        transform: none !important;
+    }
+}

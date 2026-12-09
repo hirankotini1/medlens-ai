@@ -11521,19 +11521,237 @@ window.addEventListener('DOMContentLoaded', async () => {
 });
 
 // ==============================================================================
-// 60FPS GPU 3D HERO TILT & TACTILE HOLOGRAPHICS (DESKTOP POINTER)
+// 60FPS 3D BIO-NEURAL PARTICLE SPHERE + DNA DOUBLE-HELIX CANVAS + MOBILE DECK
 // ==============================================================================
-(function initHero3DTilt() {
+(function initSpatial3DExperience() {
     if (typeof window === 'undefined') return;
     const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
 
-    window.addEventListener('DOMContentLoaded', () => {
+    function initScrollProgress() {
+        const bar = document.getElementById('avenqra-scroll-progress');
+        if (!bar) return;
+        let raf = false;
+        window.addEventListener('scroll', () => {
+            if (raf) return;
+            raf = true;
+            requestAnimationFrame(() => {
+                const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+                const pct = Math.min(100, Math.max(0, (window.scrollY / max) * 100));
+                bar.style.width = pct.toFixed(1) + '%';
+                raf = false;
+            });
+        }, { passive: true });
+    }
+
+    function initHero3DConstellation() {
+        if (prefersReduced) return;
+        const heroCanvas = document.querySelector('.hero-3d-canvas');
+        if (!heroCanvas) return;
+        const ctx = heroCanvas.getContext('2d');
+        if (!ctx) return;
+
+        const isMobile = window.innerWidth <= 900;
+        const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+        let w = 0, h = 0;
+
+        function resize() {
+            const rect = heroCanvas.parentElement ? heroCanvas.parentElement.getBoundingClientRect() : { width: 800, height: 420 };
+            w = Math.max(200, Math.floor(rect.width));
+            h = Math.max(200, Math.floor(rect.height));
+            heroCanvas.width = w * dpr;
+            heroCanvas.height = h * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        resize();
+        window.addEventListener('resize', resize, { passive: true });
+
+        const count = isMobile ? 28 : 54;
+        const palette = ['56,189,248', '52,211,153', '129,140,248'];
+        const nodes = [];
+        for (let i = 0; i < count; i++) {
+            const phi = Math.acos(1 - (2 * (i + 0.5)) / count);
+            const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+            nodes.push({
+                bx: Math.cos(theta) * Math.sin(phi),
+                by: Math.sin(theta) * Math.sin(phi),
+                bz: Math.cos(phi),
+                r: 1.6 + (i % 3) * 0.9,
+                col: palette[i % palette.length],
+                phase: i * 0.4
+            });
+        }
+
+        let targetRotX = 0.22, targetRotY = 0;
+        const heroSec = heroCanvas.parentElement;
+        if (heroSec && !isMobile) {
+            heroSec.addEventListener('mousemove', (e) => {
+                const r = heroSec.getBoundingClientRect();
+                const nx = (e.clientX - r.left) / r.width - 0.5;
+                const ny = (e.clientY - r.top) / r.height - 0.5;
+                targetRotX = 0.22 + ny * 0.55;
+                targetRotY = nx * 0.7;
+            }, { passive: true });
+        }
+
+        let angle = 0;
+        let pulseRing = 0;
+        let lastTs = 0;
+        function drawFrame(ts) {
+            requestAnimationFrame(drawFrame);
+            if (document.hidden) return;
+            if (ts - lastTs < (isMobile ? 28 : 16)) return;
+            lastTs = ts;
+
+            ctx.clearRect(0, 0, w, h);
+            angle += 0.0065;
+            pulseRing = (pulseRing + 0.012) % 1;
+
+            const cx = isMobile ? w * 0.72 : w * 0.44;
+            const cy = isMobile ? h * 0.26 : h * 0.50;
+            const radius = Math.min(w, h) * (isMobile ? 0.34 : 0.40);
+            const cosY = Math.cos(angle + targetRotY);
+            const sinY = Math.sin(angle + targetRotY);
+            const cosX = Math.cos(targetRotX);
+            const sinX = Math.sin(targetRotX);
+
+            // Expanding live bio-sonar pulse ring
+            const pr = radius * (0.35 + pulseRing * 1.15);
+            ctx.beginPath();
+            ctx.arc(cx, cy, pr, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - pulseRing) * 0.20})`;
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+
+            const projected = [];
+            for (let i = 0; i < nodes.length; i++) {
+                const n = nodes[i];
+                const breath = 1 + 0.04 * Math.sin(ts * 0.002 + n.phase);
+                let x = n.bx * radius * breath;
+                let y = n.by * radius * breath;
+                let z = n.bz * radius * breath;
+
+                const x1 = x * cosY - z * sinY;
+                const z1 = x * sinY + z * cosY;
+                const y2 = y * cosX - z1 * sinX;
+                const z2 = y * sinX + z1 * cosX;
+
+                const persp = 460 / (460 + z2);
+                projected.push({
+                    sx: cx + x1 * persp,
+                    sy: cy + y2 * persp,
+                    z: z2,
+                    persp,
+                    n
+                });
+            }
+
+            // Synaptic 3D filament links
+            const linkDist = isMobile ? 68 : 88;
+            for (let i = 0; i < projected.length; i++) {
+                const a = projected[i];
+                for (let j = i + 1; j < projected.length; j++) {
+                    const b = projected[j];
+                    const dx = a.sx - b.sx;
+                    const dy = a.sy - b.sy;
+                    const d2 = dx * dx + dy * dy;
+                    if (d2 < linkDist * linkDist) {
+                        const d = Math.sqrt(d2);
+                        const alpha = (1 - d / linkDist) * 0.32 * ((a.persp + b.persp) * 0.5);
+                        ctx.beginPath();
+                        ctx.moveTo(a.sx, a.sy);
+                        ctx.lineTo(b.sx, b.sy);
+                        ctx.strokeStyle = `rgba(${a.n.col}, ${alpha.toFixed(3)})`;
+                        ctx.lineWidth = 0.9 * a.persp;
+                        ctx.stroke();
+                    }
+                }
+            }
+
+            // Depth-sorted glowing sphere nodes
+            projected.sort((a, b) => b.z - a.z);
+            for (let i = 0; i < projected.length; i++) {
+                const p = projected[i];
+                const sz = Math.max(1.0, p.n.r * p.persp * 1.3);
+                const alpha = Math.min(0.95, Math.max(0.18, 0.55 * p.persp));
+
+                ctx.beginPath();
+                ctx.arc(p.sx, p.sy, sz * 2.4, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(${p.n.col}, ${(alpha * 0.18).toFixed(3)})`;
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(p.sx, p.sy, sz, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(${p.n.col}, ${alpha.toFixed(3)})`;
+                ctx.fill();
+            }
+        }
+        requestAnimationFrame(drawFrame);
+    }
+
+    function initDnaHelixCanvas() {
+        if (prefersReduced) return;
+        const dnaCanvas = document.querySelector('.avenqra-dna-canvas');
+        if (!dnaCanvas) return;
+        const ctx = dnaCanvas.getContext('2d');
+        if (!ctx) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const size = 76;
+        dnaCanvas.width = size * dpr;
+        dnaCanvas.height = size * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        let phase = 0;
+        let last = 0;
+        function render(ts) {
+            requestAnimationFrame(render);
+            if (document.hidden) return;
+            if (ts - last < 24) return;
+            last = ts;
+
+            ctx.clearRect(0, 0, size, size);
+            phase += 0.055;
+            const rungs = 9;
+            const cx = size / 2;
+            for (let i = 0; i < rungs; i++) {
+                const y = 10 + (i / (rungs - 1)) * (size - 20);
+                const theta = phase + i * 0.58;
+                const sinT = Math.sin(theta);
+                const cosT = Math.cos(theta);
+                const x1 = cx + sinT * 21;
+                const x2 = cx - sinT * 21;
+
+                // Connecting base-pair bridge
+                ctx.beginPath();
+                ctx.moveTo(x1, y);
+                ctx.lineTo(x2, y);
+                ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)';
+                ctx.lineWidth = 1.4;
+                ctx.stroke();
+
+                const r1 = 2.6 + cosT * 1.1;
+                const r2 = 2.6 - cosT * 1.1;
+                ctx.beginPath();
+                ctx.arc(x1, y, Math.max(1.3, r1), 0, Math.PI * 2);
+                ctx.fillStyle = '#38bdf8';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(x2, y, Math.max(1.3, r2), 0, Math.PI * 2);
+                ctx.fillStyle = '#34d399';
+                ctx.fill();
+            }
+        }
+        requestAnimationFrame(render);
+    }
+
+    function initSpatialCardTilt() {
+        if (prefersReduced) return;
         const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
         if (isTouch) return;
 
-        const targets = document.querySelectorAll('.avenqra-3d-card');
-        targets.forEach(card => {
+        // Hero 3D card + Vault card tilt
+        document.querySelectorAll('.avenqra-3d-card, .ml-quick-access-card').forEach(card => {
             let rafId = null;
             card.addEventListener('mousemove', (e) => {
                 if (rafId) cancelAnimationFrame(rafId);
@@ -11541,21 +11759,104 @@ window.addEventListener('DOMContentLoaded', async () => {
                     const rect = card.getBoundingClientRect();
                     const x = (e.clientX - rect.left) / rect.width;
                     const y = (e.clientY - rect.top) / rect.height;
-                    const rx = ((x - 0.5) * 10).toFixed(2) + 'deg';
-                    const ry = ((0.5 - y) * 8).toFixed(2) + 'deg';
-                    card.style.setProperty('--tilt-x', rx);
-                    card.style.setProperty('--tilt-y', ry);
+                    const factor = card.classList.contains('avenqra-3d-card') ? 10 : 5;
+                    card.style.setProperty('--tilt-x', ((x - 0.5) * factor).toFixed(2) + 'deg');
+                    card.style.setProperty('--tilt-y', ((0.5 - y) * factor * 0.8).toFixed(2) + 'deg');
                     card.style.setProperty('--glare-x', (x * 100).toFixed(1) + '%');
                     card.style.setProperty('--glare-y', (y * 100).toFixed(1) + '%');
+                    if (card.classList.contains('ml-quick-access-card')) {
+                        card.style.transform = `perspective(1000px) rotateX(${((0.5 - y) * 3.5).toFixed(2)}deg) rotateY(${((x - 0.5) * 4.5).toFixed(2)}deg)`;
+                    }
                 });
-            });
+            }, { passive: true });
             card.addEventListener('mouseleave', () => {
                 if (rafId) cancelAnimationFrame(rafId);
                 card.style.setProperty('--tilt-x', '0deg');
                 card.style.setProperty('--tilt-y', '0deg');
                 card.style.setProperty('--glare-x', '50%');
                 card.style.setProperty('--glare-y', '20%');
+                if (card.classList.contains('ml-quick-access-card')) {
+                    card.style.transform = '';
+                }
             });
         });
+
+        // Subtle magnetic spotlight + 3D tilt on workflow cards
+        document.querySelectorAll('.task-action-card, .ml-action-card').forEach(card => {
+            let rafId = null;
+            card.addEventListener('mousemove', (e) => {
+                if (rafId) cancelAnimationFrame(rafId);
+                rafId = requestAnimationFrame(() => {
+                    const r = card.getBoundingClientRect();
+                    const x = (e.clientX - r.left) / r.width;
+                    const y = (e.clientY - r.top) / r.height;
+                    card.style.setProperty('--spot-x', (x * 100).toFixed(1) + '%');
+                    card.style.setProperty('--spot-y', (y * 100).toFixed(1) + '%');
+                    card.style.setProperty('--card-rx', ((0.5 - y) * 3.2).toFixed(2) + 'deg');
+                    card.style.setProperty('--card-ry', ((x - 0.5) * 3.6).toFixed(2) + 'deg');
+                });
+            }, { passive: true });
+            card.addEventListener('mouseleave', () => {
+                if (rafId) cancelAnimationFrame(rafId);
+                card.style.setProperty('--card-rx', '0deg');
+                card.style.setProperty('--card-ry', '0deg');
+            });
+        });
+    }
+
+    function initMobileSwipeDeck() {
+        const grid = document.getElementById('main-task-card-grid');
+        const dotsWrap = document.getElementById('mobile-deck-dots');
+        if (!grid || !dotsWrap) return;
+
+        function buildDots() {
+            const visibleCards = Array.from(grid.querySelectorAll('.task-action-card')).filter(el => el.style.display !== 'none');
+            dotsWrap.innerHTML = '';
+            visibleCards.forEach((card, idx) => {
+                const dot = document.createElement('button');
+                dot.type = 'button';
+                dot.className = 'mobile-deck-dot' + (idx === 0 ? ' active' : '');
+                dot.setAttribute('aria-label', 'Card ' + (idx + 1));
+                dot.addEventListener('click', () => {
+                    grid.scrollTo({ left: card.offsetLeft - grid.offsetLeft, behavior: 'smooth' });
+                });
+                dotsWrap.appendChild(dot);
+            });
+        }
+        buildDots();
+
+        let scrollRaf = false;
+        grid.addEventListener('scroll', () => {
+            if (scrollRaf) return;
+            scrollRaf = true;
+            requestAnimationFrame(() => {
+                const cards = Array.from(grid.querySelectorAll('.task-action-card')).filter(el => el.style.display !== 'none');
+                const dots = dotsWrap.querySelectorAll('.mobile-deck-dot');
+                if (cards.length && dots.length === cards.length) {
+                    const center = grid.scrollLeft + grid.clientWidth * 0.42;
+                    let bestIdx = 0;
+                    let bestDist = Infinity;
+                    cards.forEach((c, i) => {
+                        const d = Math.abs((c.offsetLeft - grid.offsetLeft + c.offsetWidth * 0.5) - center);
+                        if (d < bestDist) { bestDist = d; bestIdx = i; }
+                    });
+                    dots.forEach((d, i) => d.classList.toggle('active', i === bestIdx));
+                }
+                scrollRaf = false;
+            });
+        }, { passive: true });
+
+        // Rebuild dots if hospital role filter toggles cards
+        document.querySelectorAll('.role-filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => setTimeout(buildDots, 40));
+        });
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+        initScrollProgress();
+        initHero3DConstellation();
+        initDnaHelixCanvas();
+        initSpatialCardTilt();
+        initMobileSwipeDeck();
     });
 })();
