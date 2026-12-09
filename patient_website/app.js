@@ -11566,7 +11566,7 @@ window.addEventListener('DOMContentLoaded', async () => {
         window.addEventListener('resize', resize, { passive: true });
 
         const count = isMobile ? 28 : 54;
-        const palette = ['56,189,248', '52,211,153', '129,140,248'];
+        const palette = ['2,132,199', '13,148,136', '79,70,229'];
         const nodes = [];
         for (let i = 0; i < count; i++) {
             const phi = Math.acos(1 - (2 * (i + 0.5)) / count);
@@ -11618,8 +11618,8 @@ window.addEventListener('DOMContentLoaded', async () => {
             const pr = radius * (0.35 + pulseRing * 1.15);
             ctx.beginPath();
             ctx.arc(cx, cy, pr, 0, Math.PI * 2);
-            ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - pulseRing) * 0.20})`;
-            ctx.lineWidth = 1.4;
+            ctx.strokeStyle = `rgba(2, 132, 199, ${(1 - pulseRing) * 0.24})`;
+            ctx.lineWidth = 1.6;
             ctx.stroke();
 
             const projected = [];
@@ -11725,7 +11725,7 @@ window.addEventListener('DOMContentLoaded', async () => {
                 ctx.beginPath();
                 ctx.moveTo(x1, y);
                 ctx.lineTo(x2, y);
-                ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)';
+                ctx.strokeStyle = 'rgba(2, 132, 199, 0.36)';
                 ctx.lineWidth = 1.4;
                 ctx.stroke();
 
@@ -11733,12 +11733,12 @@ window.addEventListener('DOMContentLoaded', async () => {
                 const r2 = 2.6 - cosT * 1.1;
                 ctx.beginPath();
                 ctx.arc(x1, y, Math.max(1.3, r1), 0, Math.PI * 2);
-                ctx.fillStyle = '#38bdf8';
+                ctx.fillStyle = '#0284c7';
                 ctx.fill();
 
                 ctx.beginPath();
                 ctx.arc(x2, y, Math.max(1.3, r2), 0, Math.PI * 2);
-                ctx.fillStyle = '#34d399';
+                ctx.fillStyle = '#059669';
                 ctx.fill();
             }
         }
