@@ -15262,16 +15262,34 @@ body.portal-patient .ml-hero-buttons {
     color: #7dd3fc !important;
 }
 
-/* Upgraded 3D Double-Helix DNA Holo-Visor Stage */
-.avenqra-3d-card {
-    padding: 15px 16px !important;
-    background: linear-gradient(135deg, rgba(11, 31, 68, 0.92) 0%, rgba(12, 62, 114, 0.85) 60%, rgba(6, 95, 145, 0.85) 100%) !important;
-    border: 1.5px solid rgba(56, 189, 248, 0.48) !important;
+/* Merged Spatial Frosted-Glass Right Panel (3D Core + Sign-In Vault as ONE Unit) */
+#view-home .hero-right-3d-stack {
+    display: flex;
+    flex-direction: column;
+    border-radius: 22px !important;
+    overflow: hidden !important;
+    border: 1.5px solid rgba(56, 189, 248, 0.38) !important;
+    background: linear-gradient(165deg, rgba(13, 34, 72, 0.78) 0%, rgba(6, 18, 42, 0.90) 100%) !important;
+    backdrop-filter: blur(22px) saturate(160%) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
     box-shadow:
-        0 20px 44px -12px rgba(2, 132, 199, 0.55),
-        0 0 28px rgba(56, 189, 248, 0.20),
-        inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
-    backdrop-filter: blur(16px);
+        0 26px 60px -14px rgba(0, 0, 0, 0.55),
+        0 0 32px rgba(56, 189, 248, 0.16),
+        inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+}
+
+#view-home .avenqra-3d-stage {
+    margin-bottom: 0 !important;
+}
+
+#view-home .avenqra-3d-card {
+    padding: 15px 18px !important;
+    border-radius: 0 !important;
+    background: linear-gradient(135deg, rgba(16, 48, 98, 0.65) 0%, rgba(2, 132, 199, 0.24) 100%) !important;
+    border: none !important;
+    border-bottom: 1px solid rgba(125, 211, 252, 0.24) !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
 }
 
 .avenqra-3d-core {
@@ -15288,13 +15306,113 @@ body.portal-patient .ml-hero-buttons {
     transform: translateZ(20px);
 }
 
-/* Illuminated High-Contrast Right Vault Card Framed Against Obsidian Space */
+/* Integrated Translucent Dark-Glass Form Body (No Harsh Stark-White Seam) */
 #view-home .ml-hero-section .ml-quick-access-card {
-    background: rgba(255, 255, 255, 0.97) !important;
-    border: 1.5px solid rgba(125, 211, 252, 0.72) !important;
-    box-shadow:
-        0 26px 56px -14px rgba(0, 0, 0, 0.55),
-        0 0 32px rgba(56, 189, 248, 0.22) !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    margin-top: 0 !important;
+    padding: 18px 20px 20px !important;
+}
+
+#view-home .ml-hero-section .ml-quick-access-card .vault-title {
+    color: #ffffff !important;
+}
+
+#view-home .ml-hero-section .ml-quick-access-card .vault-subtitle {
+    color: #7dd3fc !important;
+}
+
+#view-home .ml-hero-section .ml-quick-access-card .vault-label {
+    color: #bae6fd !important;
+}
+
+#view-home .ml-hero-section .ml-quick-access-card .patient-lookup-input {
+    background: rgba(5, 14, 34, 0.68) !important;
+    border: 1.5px solid rgba(125, 211, 252, 0.30) !important;
+    color: #ffffff !important;
+    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.35) !important;
+}
+
+#view-home .ml-hero-section .ml-quick-access-card .patient-lookup-input::placeholder {
+    color: #94a3b8 !important;
+}
+
+#view-home .ml-hero-section .ml-quick-access-card .patient-lookup-input:focus {
+    background: rgba(8, 22, 52, 0.88) !important;
+    border-color: #38bdf8 !important;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.24) !important;
+}
+
+#view-home .ml-hero-section .ml-quick-access-card .hero-demo-quick-label {
+    color: #cbd5e1 !important;
+}
+
+#view-home .ml-hero-section .ml-quick-access-card .hero-demo-pill-btn {
+    background: rgba(56, 189, 248, 0.16) !important;
+    border: 1px solid rgba(125, 211, 252, 0.42) !important;
+    color: #e0f2fe !important;
+}
+
+#view-home .ml-hero-section .ml-quick-access-card .hero-demo-pill-btn:hover {
+    background: rgba(56, 189, 248, 0.28) !important;
+    color: #ffffff !important;
+    border-color: #7dd3fc !important;
+}
+
+#view-home .ml-hero-section .ml-quick-access-card .vault-register-link {
+    color: #7dd3fc !important;
+}
+
+#view-home .ml-hero-section .ml-quick-access-card .vault-encryption-badge {
+    color: #6ee7b7 !important;
+}
+
+#view-home .ml-hero-section .ml-quick-access-card .vault-footer {
+    border-top: 1px solid rgba(125, 211, 252, 0.16) !important;
+    padding-top: 12px !important;
+}
+
+#view-home .ml-hero-section .hospital-hero-tabs {
+    background: rgba(4, 12, 30, 0.58) !important;
+    border: 1px solid rgba(125, 211, 252, 0.22) !important;
+}
+
+#view-home .ml-hero-section .hospital-hero-tab-btn {
+    color: #cbd5e1 !important;
+}
+
+#view-home .ml-hero-section .hospital-hero-tab-btn:hover {
+    background: rgba(255, 255, 255, 0.08) !important;
+    color: #ffffff !important;
+}
+
+#view-home .ml-hero-section .hospital-hero-tab-btn.active {
+    background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%) !important;
+    color: #ffffff !important;
+}
+
+#view-home .ml-hero-section #h-pane-staff > div:first-child {
+    color: #cbd5e1 !important;
+}
+
+#view-home .ml-hero-section .hospital-role-chip {
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(125, 211, 252, 0.24) !important;
+}
+
+#view-home .ml-hero-section .hospital-role-chip strong {
+    color: #ffffff !important;
+}
+
+#view-home .ml-hero-section .hospital-role-chip span {
+    color: #bae6fd !important;
+}
+
+#view-home .ml-hero-section .hospital-role-chip:hover {
+    background: rgba(56, 189, 248, 0.18) !important;
+    border-color: #38bdf8 !important;
 }
 
 /* Spatial Spotlight & 3D Depth on Task Action Cards Below Hero */
@@ -15676,21 +15794,14 @@ body.portal-patient .ml-hero-buttons {
         min-height: 48px !important;
     }
 
-    /* Dock 3D Holo-Core Visor cleanly onto the Sign-In Card as one unified panel */
-    .hero-right-3d-stack {
-        display: flex;
-        flex-direction: column;
-    }
-
-    .avenqra-3d-stage {
-        margin-bottom: 0 !important;
-    }
-
-    .avenqra-3d-card {
-        border-radius: 16px 16px 0 0 !important;
+    /* Unified Merged Right Glass Stack on Mobile */
+    #view-home .avenqra-3d-card {
         padding: 11px 12px !important;
-        border-bottom: none !important;
         gap: 10px !important;
+    }
+
+    #view-home .ml-hero-section .ml-quick-access-card {
+        padding: 14px 14px 16px !important;
     }
 
     #view-home .avenqra-3d-core {
@@ -15724,12 +15835,7 @@ body.portal-patient .ml-hero-buttons {
         padding: 2px 7px !important;
     }
 
-    #view-home .ml-hero-section .ml-quick-access-card {
-        border-radius: 0 0 16px 16px !important;
-        margin-top: 0 !important;
-        padding: 14px 14px 16px !important;
-        border-top: 1px solid rgba(56, 189, 248, 0.28) !important;
-    }
+    /* Merged glass vault padding kept tight without overriding transparent glass surface */
 
     /* Collapse ALL inline hardcoded multi-column HTML grids inside subviews & modals */
     main div[style*="grid-template-columns: 1.15fr"],
