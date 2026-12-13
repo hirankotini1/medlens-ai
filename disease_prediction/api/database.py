@@ -1,4 +1,5 @@
 import os 
+import sys
 import sqlite3 
 import json 
 import hashlib 
@@ -7,6 +8,7 @@ import shutil
 import time 
 import re 
 import logging
+import threading
 from datetime import datetime 
 from typing import Dict ,Any ,List ,Optional ,Tuple 
 
@@ -50,8 +52,18 @@ def verify_secret (secret :str ,stored_hash :str )->bool :
 
 
 
-def get_db_connection():
-    conn = sqlite3.connect(DB_PATH, timeout=30.0)
+if not hasattr(sys, "_avenqra_db_init_state"):
+    sys._avenqra_db_init_state = {
+        "lock": threading.RLock(),
+        "paths": set(),
+    }
+
+
+def _raw_db_connect(db_path: str):
+    parent = os.path.dirname(os.path.abspath(db_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    conn = sqlite3.connect(db_path, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
@@ -60,11 +72,37 @@ def get_db_connection():
         conn.execute("PRAGMA synchronous = NORMAL")
     except Exception:
         pass
-    return conn 
+    return conn
+
+
+def ensure_db_initialized() -> None:
+    """Idempotently initializes schema on fresh/unseen SQLite DB files (e.g., CI/TestClient without lifespan)."""
+    abs_path = os.path.abspath(DB_PATH)
+    state = sys._avenqra_db_init_state
+    needs_init = (
+        abs_path not in state["paths"]
+        or not os.path.exists(abs_path)
+        or os.path.getsize(abs_path) == 0
+    )
+    if needs_init:
+        with state["lock"]:
+            if (
+                abs_path not in state["paths"]
+                or not os.path.exists(abs_path)
+                or os.path.getsize(abs_path) == 0
+            ):
+                init_db()
+
+
+def get_db_connection():
+    ensure_db_initialized()
+    return _raw_db_connect(DB_PATH)
+
 
 def init_db ():
-    conn =get_db_connection ()
-    cursor =conn .cursor ()
+    abs_path = os.path.abspath(DB_PATH)
+    conn = _raw_db_connect(abs_path)
+    cursor = conn.cursor ()
 
 
     cursor .execute ("""
@@ -591,6 +629,7 @@ def init_db ():
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_voice_transcripts_session ON voice_transcripts(session_id);")
 
     conn .commit ()
+    sys._avenqra_db_init_state["paths"].add(abs_path)
     seed_demo_data (conn )
     ensure_interlinked_demo_data(conn)
     conn .close ()

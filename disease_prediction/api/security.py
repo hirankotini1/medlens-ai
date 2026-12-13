@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 from collections import defaultdict
@@ -53,8 +54,17 @@ _WEAK_PASSWORDS: Set[str] = {
 }
 
 # Per-process CSPRNG ephemeral secrets when env vars are unset in dev/test runs.
-# Never hardcoded; never persisted across deployments.
-_EPHEMERAL_SIGNING_SECRET: str = secrets.token_urlsafe(48)
+# Anchored on sys so dual module aliases (api.security vs disease_prediction.api.security)
+# always share the exact same key, lock, and in-memory revocation cache.
+if not hasattr(sys, "_avenqra_sec_state"):
+    sys._avenqra_sec_state = {
+        "ephemeral_secret": secrets.token_urlsafe(48),
+        "dev_portal_hash": None,
+        "revoked_jtis": set(),
+        "revoked_lock": threading.Lock(),
+    }
+
+_EPHEMERAL_SIGNING_SECRET: str = sys._avenqra_sec_state["ephemeral_secret"]
 _DEV_DEFAULT_PORTAL_HASH: Optional[str] = None
 
 TOKEN_EXPIRY_SECONDS: int = int(os.environ.get("TOKEN_EXPIRY_SECONDS", "43200"))  # 12h default
@@ -211,8 +221,17 @@ def normalize_role(raw_role: Optional[str]) -> str:
 # Token Generation, Verification & Revocation
 # ---------------------------------------------------------------------------
 
-_REVOKED_JTIS_MEM: Set[str] = set()
-_REVOKED_LOCK = threading.Lock()
+_REVOKED_JTIS_MEM: Set[str] = sys._avenqra_sec_state["revoked_jtis"]
+_REVOKED_LOCK = sys._avenqra_sec_state["revoked_lock"]
+
+
+def _import_db_module():
+    try:
+        from disease_prediction.api import database as db
+        return db
+    except ImportError:
+        from api import database as db
+        return db
 
 
 def _persist_revoked_jti(jti: str, exp: int) -> None:
@@ -221,7 +240,7 @@ def _persist_revoked_jti(jti: str, exp: int) -> None:
     with _REVOKED_LOCK:
         _REVOKED_JTIS_MEM.add(jti)
     try:
-        from disease_prediction.api import database as db
+        db = _import_db_module()
         conn = db.get_db_connection()
         try:
             cur = conn.cursor()
@@ -243,7 +262,7 @@ def is_jti_revoked(jti: Optional[str]) -> bool:
         if jti in _REVOKED_JTIS_MEM:
             return True
     try:
-        from disease_prediction.api import database as db
+        db = _import_db_module()
         conn = db.get_db_connection()
         try:
             cur = conn.cursor()
