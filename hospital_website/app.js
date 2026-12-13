@@ -19,6 +19,55 @@ function apiUrl(path) {
     return `${API_BASE}${path}`;
 }
 
+function getAuthBearerHeaders() {
+    try {
+        const authToken = (typeof currentAuth !== 'undefined' && currentAuth && currentAuth.token)
+            || sessionStorage.getItem('medlens_staff_token')
+            || localStorage.getItem('medlens_staff_token');
+        const headers = {};
+        if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+        if (window.__activeCaseToken) headers['X-Case-Token'] = window.__activeCaseToken;
+        return headers;
+    } catch (e) {
+        return {};
+    }
+}
+window.getAuthBearerHeaders = getAuthBearerHeaders;
+
+(function installAuthenticatedFetch() {
+    if (typeof window === 'undefined' || !window.fetch || window.__avenqraFetchWrapped) return;
+    const origFetch = window.fetch.bind(window);
+    window.__avenqraFetchWrapped = true;
+    window.fetch = function(input, init) {
+        const url = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+        const isApiCall = url.includes('/api/') && (!API_BASE || url.startsWith(API_BASE) || url.startsWith('/'));
+        if (isApiCall) {
+            const nextInit = Object.assign({}, init || {});
+            const hdrs = new Headers(nextInit.headers || (input && input.headers) || {});
+            const authHdrs = getAuthBearerHeaders();
+            if (authHdrs['Authorization'] && !hdrs.has('Authorization')) {
+                hdrs.set('Authorization', authHdrs['Authorization']);
+            }
+            if (authHdrs['X-Case-Token'] && !hdrs.has('X-Case-Token')) {
+                hdrs.set('X-Case-Token', authHdrs['X-Case-Token']);
+            }
+            nextInit.headers = hdrs;
+            const p = origFetch(input, nextInit);
+            if (url.includes('/api/cases/start') || url.includes('/api/cases/interview/start')) {
+                p.then(resp => {
+                    if (resp && resp.ok) {
+                        resp.clone().json().then(d => {
+                            if (d && d.case_token) window.__activeCaseToken = d.case_token;
+                        }).catch(() => {});
+                    }
+                }).catch(() => {});
+            }
+            return p;
+        }
+        return origFetch(input, init);
+    };
+})();
+
 async function safeJson(response) {
     try {
         const text = await response.text();
@@ -449,9 +498,21 @@ function restoreSessionAuth() {
 
 function clearSessionAuth() {
     try {
+        const token = (currentAuth && currentAuth.token)
+            || sessionStorage.getItem('medlens_staff_token')
+            || localStorage.getItem('medlens_staff_token');
+        if (token) {
+            fetch(apiUrl('/api/auth/logout'), {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${token}` }
+            }).catch(() => {});
+        }
         localStorage.removeItem('medlens_auth');
+        localStorage.removeItem('medlens_staff_token');
+        sessionStorage.removeItem('medlens_staff_token');
         sessionStorage.removeItem('medlens_auth');
         sessionStorage.removeItem('nexus_auth');
+        window.__activeCaseToken = null;
         currentAuth = { role: null, token: null, patientId: null, patientName: null, patientAge: null, patientGender: null };
     } catch (e) {}
 }
@@ -2358,7 +2419,7 @@ window.handleHeroDoctorLogin = handleHeroDoctorLogin;
 function quickLaunchStaffRole(username, password) {
     switchView('operations');
     if (typeof fillStaffDemo === 'function') {
-        fillStaffDemo(username, password || 'Staff@2026');
+        fillStaffDemo(username, password || '');
     }
 }
 window.quickLaunchStaffRole = quickLaunchStaffRole;
@@ -6626,8 +6687,11 @@ function switchOpsSubView(subViewName) {
         renderOperationsHistory();
     } else if (subViewName === 'reports') {
         const iframe = document.getElementById('inline-daily-report-frame');
-        if (iframe && (!iframe.src || iframe.src.endsWith('#'))) {
-            iframe.src = apiUrl('/api/operations/report/html');
+        if (iframe && (!iframe.dataset.loaded)) {
+            fetch(apiUrl('/api/operations/report/html'))
+                .then(r => r.ok ? r.text() : '<p style="padding:20px;color:#b91c1c;">Sign in as authorized hospital staff to view this operations report.</p>')
+                .then(html => { iframe.srcdoc = html; iframe.dataset.loaded = '1'; })
+                .catch(() => {});
         }
     }
 }

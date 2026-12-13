@@ -1,4 +1,5 @@
 import os 
+import sys
 import sqlite3 
 import json 
 import hashlib 
@@ -7,6 +8,7 @@ import shutil
 import time 
 import re 
 import logging
+import threading
 from datetime import datetime 
 from typing import Dict ,Any ,List ,Optional ,Tuple 
 
@@ -50,8 +52,18 @@ def verify_secret (secret :str ,stored_hash :str )->bool :
 
 
 
-def get_db_connection():
-    conn = sqlite3.connect(DB_PATH, timeout=30.0)
+if not hasattr(sys, "_avenqra_db_init_state"):
+    sys._avenqra_db_init_state = {
+        "lock": threading.RLock(),
+        "paths": set(),
+    }
+
+
+def _raw_db_connect(db_path: str):
+    parent = os.path.dirname(os.path.abspath(db_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    conn = sqlite3.connect(db_path, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
@@ -60,11 +72,37 @@ def get_db_connection():
         conn.execute("PRAGMA synchronous = NORMAL")
     except Exception:
         pass
-    return conn 
+    return conn
+
+
+def ensure_db_initialized() -> None:
+    """Idempotently initializes schema on fresh/unseen SQLite DB files (e.g., CI/TestClient without lifespan)."""
+    abs_path = os.path.abspath(DB_PATH)
+    state = sys._avenqra_db_init_state
+    needs_init = (
+        abs_path not in state["paths"]
+        or not os.path.exists(abs_path)
+        or os.path.getsize(abs_path) == 0
+    )
+    if needs_init:
+        with state["lock"]:
+            if (
+                abs_path not in state["paths"]
+                or not os.path.exists(abs_path)
+                or os.path.getsize(abs_path) == 0
+            ):
+                init_db()
+
+
+def get_db_connection():
+    ensure_db_initialized()
+    return _raw_db_connect(DB_PATH)
+
 
 def init_db ():
-    conn =get_db_connection ()
-    cursor =conn .cursor ()
+    abs_path = os.path.abspath(DB_PATH)
+    conn = _raw_db_connect(abs_path)
+    cursor = conn.cursor ()
 
 
     cursor .execute ("""
@@ -476,13 +514,93 @@ def init_db ():
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_rx_patient ON patient_prescriptions(patient_id);")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_teleconsult_patient ON teleconsult_sessions(patient_id);")
 
+    # Enterprise security, verification, consent & tamper-evident audit tables
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS revoked_tokens (
+        jti TEXT PRIMARY KEY,
+        expires_at INTEGER NOT NULL,
+        revoked_at TEXT NOT NULL
+    );
+    """)
 
-    cursor .execute ("SELECT password_hash FROM users WHERE username = 'admin'")
-    admin_row =cursor .fetchone ()
-    if admin_row and not admin_row ['password_hash'].startswith ('admin123'):
-        pass 
-    else :
-        cursor .execute ("UPDATE users SET password_hash = ? WHERE username = 'admin'",(hash_secret ("admin123"),))
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS ai_report_verifications (
+        verification_id TEXT PRIMARY KEY,
+        report_id TEXT NOT NULL,
+        patient_id TEXT NOT NULL,
+        workflow_state TEXT NOT NULL DEFAULT 'Pending review',
+        verified_by TEXT DEFAULT '',
+        reviewer_role TEXT DEFAULT '',
+        notes TEXT DEFAULT '',
+        extracted_corrections_json TEXT DEFAULT '{}',
+        ai_snapshot_json TEXT DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS consent_records (
+        consent_id TEXT PRIMARY KEY,
+        patient_id TEXT NOT NULL,
+        grantee_role TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        scope TEXT DEFAULT 'reports,timeline,prescriptions',
+        status TEXT NOT NULL DEFAULT 'Active',
+        expires_at TEXT NOT NULL,
+        granted_at TEXT NOT NULL,
+        revoked_at TEXT
+    );
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS consent_audit_log (
+        audit_id TEXT PRIMARY KEY,
+        actor_id TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        patient_id TEXT NOT NULL,
+        resource_type TEXT NOT NULL,
+        resource_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        purpose TEXT DEFAULT '',
+        prev_hash TEXT NOT NULL,
+        record_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS data_deletion_requests (
+        request_id TEXT PRIMARY KEY,
+        patient_id TEXT NOT NULL,
+        reason TEXT DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'Pending Review',
+        requested_at TEXT NOT NULL,
+        processed_at TEXT
+    );
+    """)
+
+    try:
+        cursor.execute("ALTER TABLE patient_appointments ADD COLUMN access_pin_hash TEXT DEFAULT ''")
+    except Exception:
+        pass
+    try:
+        cursor.execute("ALTER TABLE lab_reports ADD COLUMN content_sha256 TEXT DEFAULT ''")
+    except Exception:
+        pass
+    try:
+        cursor.execute("ALTER TABLE lab_reports ADD COLUMN verification_state TEXT DEFAULT 'Pending review'")
+    except Exception:
+        pass
+    try:
+        cursor.execute("ALTER TABLE lab_reports ADD COLUMN verified_by TEXT DEFAULT ''")
+    except Exception:
+        pass
+
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_ai_verif_report ON ai_report_verifications(report_id);")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_consent_patient ON consent_records(patient_id);")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_patient ON consent_audit_log(patient_id);")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_lab_reports_sha ON lab_reports(content_sha256);")
 
     # ── Database Performance & Query Optimization Indexes ──────────────────────
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_patients_name ON patients(name);")
@@ -511,12 +629,16 @@ def init_db ():
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_voice_transcripts_session ON voice_transcripts(session_id);")
 
     conn .commit ()
+    sys._avenqra_db_init_state["paths"].add(abs_path)
     seed_demo_data (conn )
     ensure_interlinked_demo_data(conn)
     conn .close ()
 
 
 def seed_demo_data (conn ):
+    is_prod = os.environ.get("AVENQRA_ENV", os.environ.get("ENVIRONMENT", "development")).strip().lower() in {"prod", "production"}
+    if is_prod or os.environ.get("AVENQRA_SEED_DEMO", "true").strip().lower() == "false":
+        return
     cursor =conn .cursor ()
     cursor .execute ("SELECT COUNT(*) as count FROM patients")
     if cursor .fetchone ()['count']>0 :
@@ -613,7 +735,7 @@ def seed_demo_data (conn ):
 
     cursor .execute (
     "INSERT INTO users (username, role, password_hash, created_at) VALUES (?, ?, ?, ?)",
-    ("admin","admin",hash_secret ("admin123"),now )
+    ("admin","hospital_admin",hash_secret (os.environ.get("DEV_ADMIN_PASSWORD", "admin123")),now )
     )
 
 
@@ -702,67 +824,62 @@ def authenticate_patient (patient_id :str ,access_pin :str )->Optional [Dict [st
     candidate_ids = normalize_patient_id(patient_id)
     placeholders = ','.join(['?'] * len(candidate_ids))
     cursor.execute(f"SELECT * FROM patients WHERE patient_id IN ({placeholders}) LIMIT 1", candidate_ids)
-    row =cursor .fetchone ()
+    row = cursor.fetchone()
+    clean_pin = access_pin.strip()
 
-    clean_pin =access_pin .strip ()
-    digits = ''.join(c for c in patient_id if c.isdigit())
-    pin_int = str(int(digits)) if digits else patient_id
-    expected_pins = []
-    if digits:
-        expected_pins = [
-            f"PIN-{pin_int}",
-            f"PIN-{digits}",
-            pin_int
-        ]
+    if row:
+        if verify_secret(clean_pin, row["access_pin_hash"]):
+            conn.close()
+            p_dict = dict(row)
+            p_dict.pop("access_pin_hash", None)
+            return p_dict
 
-    if row :
-        if verify_secret (clean_pin ,row ['access_pin_hash']):
-            conn .close ()
-            p_dict =dict (row )
-            p_dict .pop ('access_pin_hash',None )
-            return p_dict 
+    conn.close()
 
-        for ep in expected_pins:
-            if clean_pin.upper() == ep.upper():
-                cursor.execute("UPDATE patients SET access_pin_hash = ? WHERE patient_id = ?", (hash_secret(clean_pin), row['patient_id']))
-                conn.commit()
-                conn.close()
-                p_dict = dict(row)
-                p_dict.pop('access_pin_hash', None)
-                return p_dict
+    try:
+        from disease_prediction.hospital_operations.supabase_client import SupabaseHospitalClient
+        if not SupabaseHospitalClient.is_configured():
+            return None
+        sb_conn = SupabaseHospitalClient.get_connection()
+        cur = sb_conn.cursor()
+        cur.execute("SELECT * FROM patient_admissions WHERE patient_id = %s LIMIT 1", (patient_id,))
+        sb_pat = cur.fetchone()
 
-    conn .close ()
+        if sb_pat:
+            col_names = [d[0] for d in cur.description]
+            pat_dict = dict(zip(col_names, sb_pat))
+            sb_conn.close()
 
+            stored_sb_pin = pat_dict.get("access_pin_hash") or pat_dict.get("access_pin")
+            is_valid_pin = False
+            if stored_sb_pin and "$" in str(stored_sb_pin):
+                is_valid_pin = verify_secret(clean_pin, str(stored_sb_pin))
+            elif stored_sb_pin:
+                is_valid_pin = secrets.compare_digest(clean_pin.upper(), str(stored_sb_pin).strip().upper())
 
-    try :
-        from disease_prediction .hospital_operations .supabase_client import SupabaseHospitalClient 
-        sb_conn =SupabaseHospitalClient .get_connection ()
-        cur =sb_conn .cursor ()
-        cur .execute ("SELECT * FROM patient_admissions WHERE patient_id = %s LIMIT 1",(patient_id ,))
-        sb_pat =cur .fetchone ()
+            if not is_valid_pin:
+                conn2 = get_db_connection()
+                try:
+                    c2 = conn2.cursor()
+                    c2.execute(
+                        "SELECT access_pin_hash, access_pin FROM patient_appointments WHERE patient_id = ? ORDER BY id DESC LIMIT 1",
+                        (patient_id,),
+                    )
+                    apt_row = c2.fetchone()
+                    if apt_row:
+                        h_val = apt_row["access_pin_hash"] if "access_pin_hash" in apt_row.keys() else ""
+                        if h_val and verify_secret(clean_pin, h_val):
+                            is_valid_pin = True
+                        elif apt_row["access_pin"] and apt_row["access_pin"] != "[HASHED]":
+                            is_valid_pin = secrets.compare_digest(clean_pin.upper(), apt_row["access_pin"].strip().upper())
+                finally:
+                    conn2.close()
 
-        if sb_pat :
-            col_names =[d [0 ]for d in cur .description ]
-            pat_dict =dict (zip (col_names ,sb_pat ))
-            sb_conn .close ()
-
-            expected_pin = pat_dict.get('access_pin') or f"PIN-{patient_id}"
-            is_valid_pin =(clean_pin .upper ()==expected_pin .upper ())
-            if not is_valid_pin :
-                conn2 =get_db_connection ()
-                c2 =conn2 .cursor ()
-                c2 .execute ("SELECT access_pin FROM patient_appointments WHERE patient_id = ? ORDER BY id DESC LIMIT 1",(patient_id ,))
-                apt_row =c2 .fetchone ()
-                conn2 .close ()
-                if apt_row and apt_row ['access_pin'].strip ().upper ()==clean_pin .upper ():
-                    is_valid_pin =True 
-
-            if is_valid_pin :
-
-                conn3 =get_db_connection ()
-                c3 =conn3 .cursor ()
-                now_iso =datetime .now ().isoformat ()
-                pat_name =pat_dict .get ('full_name')or pat_dict .get ('name','Patient')
+            if is_valid_pin:
+                conn3 = get_db_connection()
+                c3 = conn3.cursor()
+                now_iso = datetime.now().isoformat()
+                pat_name = pat_dict.get("full_name") or pat_dict.get("name", "Patient")
                 pat_age =int (pat_dict .get ('age')or 30 )
                 pat_gender =pat_dict .get ('gender')or 'Male'
                 pat_contact =pat_dict .get ('phone')or ''
@@ -936,59 +1053,27 @@ def ensure_patient_exists (patient_id :str ,name :str ,age :int ,gender :str ,co
     })
 
 def get_public_patients ()->List [Dict [str ,Any ]]:
-    """Returns safe patient summary for directory selector without sensitive personal details, newest first."""
+    """Returns redacted patient directory for authorized staff UI without exposing PINs or unmasked PII."""
     conn =get_db_connection ()
-    cursor =conn .cursor ()
-    cursor .execute ("SELECT patient_id, name, age, gender, contact, email, created_at FROM patients ORDER BY created_at DESC, id DESC")
-    rows =[]
-    seen_ids =set ()
-    for r in cursor .fetchall ():
-        pid =r ['patient_id']
-        seen_ids .add (pid )
-        digits = ''.join(c for c in str(pid) if c.isdigit())
-        pin_suffix = str(int(digits)) if digits else pid
-        pin_hint = f"PIN-{pin_suffix}"
-        rows .append ({
-        "id":pid ,
-        "patient_id":pid ,
-        "name":r ['name'],
-        "age":r ['age'],
-        "gender":r ['gender'],
-        "contact":r ['contact'] if 'contact' in r.keys() else '',
-        "email":r ['email'] if 'email' in r.keys() else '',
-        "access_pin":pin_hint ,
-        "pin_hint":pin_hint ,
-        "created_at":r ['created_at']
-        })
-    conn .close ()
+    try:
+        cursor =conn .cursor ()
+        cursor .execute ("SELECT patient_id, name, age, gender, created_at FROM patients ORDER BY created_at DESC, id DESC")
+        rows =[]
+        seen_ids =set ()
+        for r in cursor .fetchall ():
+            pid =r ['patient_id']
+            seen_ids .add (pid )
+            rows .append ({
+            "id":pid ,
+            "patient_id":pid ,
+            "name":r ['name'],
+            "age":r ['age'],
+            "gender":r ['gender'],
+            "created_at":r ['created_at']
+            })
+    finally:
+        conn .close ()
 
-
-    try :
-        from disease_prediction .hospital_operations .supabase_client import SupabaseHospitalClient 
-        sb_pats =SupabaseHospitalClient .list_patients (limit =100 )
-        for sp in sb_pats :
-            pid =sp .get ('patient_id')
-            if pid and pid not in seen_ids :
-                seen_ids .add (pid )
-                digits = ''.join(c for c in str(pid) if c.isdigit())
-                pin_suffix = str(int(digits)) if digits else pid
-                pin_hint = f"PIN-{pin_suffix}"
-                rows .append ({
-                "id":pid ,
-                "patient_id":pid ,
-                "name":sp .get ('full_name')or sp .get ('name','Patient'),
-                "age":sp .get ('age',30 ),
-                "gender":sp .get ('gender','Male'),
-                "contact":sp .get ('phone') or sp .get ('contact',''),
-                "email":sp .get ('email',''),
-                "access_pin":pin_hint ,
-                "pin_hint":pin_hint ,
-                "created_at":sp .get ('created_at','')
-                })
-    except Exception as e :
-        logger .warning (f"Failed fetching public patients from Supabase: {e }")
-
-    # Order newest patients first
     rows .sort (key =lambda x :str (x .get ('created_at')or ''),reverse =True )
     return rows 
 
@@ -1412,7 +1497,7 @@ def create_shared_session (patient_id :str ,data_payload :Dict [str ,Any ])->str
 
 
     for _ in range (10 ):
-        pin =f"{random .randint (100000 ,999999 )}"
+        pin = f"{secrets.randbelow(900000) + 100000}"
         cursor .execute ("SELECT id FROM shared_sessions WHERE access_pin = ?",(pin ,))
         if not cursor .fetchone ():
             break 
@@ -1461,35 +1546,41 @@ def get_shared_session_by_pin (pin :str )->Optional [Dict [str ,Any ]]:
 
 
 
-def get_patient_timeline (patient_id :str )->List [Dict [str ,Any ]]:
+def get_patient_timeline (
+    patient_id :str ,
+    start_date :Optional [str ]=None ,
+    end_date :Optional [str ]=None ,
+)->List [Dict [str ,Any ]]:
     """
-    Fetches a unified chronological health timeline for a patient.
-    Merges lab_reports and report_analyses, sorted by timestamp descending.
+    Fetches a unified chronological longitudinal health timeline for a patient.
+    Explicitly separates documented clinical records, patient-reported issues, and AI-generated observations.
     """
     conn =get_db_connection ()
     cursor =conn .cursor ()
     timeline_items =[]
 
-
     cursor .execute ("""
-    SELECT report_id, test_category, status, doctor_remarks, created_at
+    SELECT report_id, test_category, status, verification_state, verified_by, doctor_remarks, created_at
     FROM lab_reports
     WHERE patient_id = ?
     ORDER BY created_at DESC
     """,(patient_id ,))
     for r in cursor .fetchall ():
         remarks =r ["doctor_remarks"]or ""
-        summary_text =remarks [:120 ]+"..."if len (remarks )>120 else remarks 
+        summary_text =remarks [:140 ]+"..."if len (remarks )>140 else remarks 
+        wf_state =r ["verification_state"]or "Pending review"
         timeline_items .append ({
         "type":"lab_report",
+        "information_source":"documented_clinical",
+        "verification_state":wf_state ,
+        "verified_by":r ["verified_by"],
         "icon":"📋",
         "title":f"{r ['test_category'].title ()} — Lab Report",
-        "summary":summary_text or "Official laboratory report finalized.",
+        "summary":summary_text or "Laboratory report recorded.",
         "status":r ["status"],
         "id":r ["report_id"],
         "date":r ["created_at"]
         })
-
 
     cursor .execute ("""
     SELECT analysis_id, source_filename, overall_attention, created_at
@@ -1501,18 +1592,89 @@ def get_patient_timeline (patient_id :str )->List [Dict [str ,Any ]]:
         attention =r ["overall_attention"]or "NORMAL"
         timeline_items .append ({
         "type":"ai_analysis",
+        "information_source":"ai_generated",
+        "verification_state":"AI-Generated Observation",
         "icon":"🤖",
         "title":f"AI Report Analysis — {r ['source_filename']}",
-        "summary":f"AI clinical analysis completed. Attention level: {attention }.",
+        "summary":f"AI clinical observation (requires clinician review). Attention level: {attention }.",
         "status":attention ,
         "id":r ["analysis_id"],
         "date":r ["created_at"]
         })
 
+    try :
+        cursor .execute ("""
+        SELECT appointment_id, department, doctor_name, appointment_date, time_slot, status, created_at
+        FROM patient_appointments
+        WHERE patient_id = ?
+        ORDER BY created_at DESC
+        """,(patient_id ,))
+        for r in cursor .fetchall ():
+            timeline_items .append ({
+            "type":"appointment",
+            "information_source":"documented_clinical",
+            "icon":"📅",
+            "title":f"OPD Visit — {r ['department'] or 'General Medicine'}",
+            "summary":f"Doctor: {r ['doctor_name'] or 'Attending Clinician'} ({r ['appointment_date'] or ''} {r ['time_slot'] or ''})".strip (),
+            "status":r ["status"]or "Scheduled",
+            "id":r ["appointment_id"],
+            "date":r ["created_at"]or r ["appointment_date"]
+            })
+    except Exception :
+        pass 
+
+    try :
+        cursor .execute ("""
+        SELECT rx_id, doctor_name, diagnosis, created_at
+        FROM patient_prescriptions
+        WHERE patient_id = ?
+        ORDER BY id DESC
+        """,(patient_id ,))
+        for r in cursor .fetchall ():
+            timeline_items .append ({
+            "type":"prescription",
+            "information_source":"documented_clinical",
+            "verification_state":"Clinician-Verified",
+            "icon":"💊",
+            "title":"Clinician Prescription",
+            "summary":(r ["diagnosis"]or f"Issued by {r ['doctor_name'] or 'Physician'}")[:140 ],
+            "status":"Issued",
+            "id":r ["rx_id"],
+            "date":r ["created_at"]
+            })
+    except Exception :
+        pass 
+
+    try :
+        cursor .execute ("""
+        SELECT id, symptoms, severity, triage_level, doctor_notes, status, created_at
+        FROM patient_reported_issues
+        WHERE patient_id = ?
+        ORDER BY created_at DESC
+        """,(patient_id ,))
+        for r in cursor .fetchall ():
+            timeline_items .append ({
+            "type":"patient_reported_symptom",
+            "information_source":"patient_reported",
+            "icon":"🩺",
+            "title":f"Patient-Reported Symptoms ({r ['severity'] or 'Unspecified'})",
+            "summary":(r ["symptoms"]or "")[:140 ],
+            "clinician_annotation":r ["doctor_notes"],
+            "status":r ["status"]or "open",
+            "id":r ["id"],
+            "date":r ["created_at"]
+            })
+    except Exception :
+        pass 
+
     conn .close ()
 
+    if start_date :
+        timeline_items =[item for item in timeline_items if str (item .get ("date")or "")[:10 ]>=start_date ]
+    if end_date :
+        timeline_items =[item for item in timeline_items if str (item .get ("date")or "")[:10 ]<=end_date ]
 
-    timeline_items .sort (key =lambda x :x ["date"],reverse =True )
+    timeline_items .sort (key =lambda x :str (x .get ("date")or ""),reverse =True )
     return timeline_items 
 
 
@@ -1756,134 +1918,136 @@ def backup_database (destination_dir :Optional [str ]=None )->str :
 
 
 def register_patient_appointment (data :Dict [str ,Any ])->Dict [str ,Any ]:
-    conn =get_db_connection ()
-    cursor =conn .cursor ()
+    conn = get_db_connection()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        cursor = conn.cursor()
+        timestamp_suffix = datetime.now().strftime("%y%m%d%H%M")
+        rand_suffix = secrets.token_hex(2).upper()
+        appointment_id = f"APT-{timestamp_suffix}-{rand_suffix}"
 
+        supplied_pid = data.get("patient_id")
+        existing_pat = None
+        if supplied_pid:
+            cursor.execute("SELECT * FROM patients WHERE patient_id = ?", (supplied_pid,))
+            existing_pat = cursor.fetchone()
 
-    timestamp_suffix =datetime .now ().strftime ("%y%m%d%H%M")
-    rand_suffix =secrets .token_hex (2 ).upper ()
-    appointment_id =f"APT-{timestamp_suffix }-{rand_suffix }"
+        csprng_pin = f"PIN-{secrets.randbelow(900000) + 100000}"
+        if not supplied_pid:
+            patient_id, _ = generate_next_patient_id(conn)
+            raw_pin = data.get("access_pin") or data.get("pin") or csprng_pin
+        else:
+            patient_id = supplied_pid
+            raw_pin = data.get("access_pin") or data.get("pin") or csprng_pin
 
+        now_iso = datetime.now().isoformat()
+        pat_name = data.get("full_name") or data.get("name") or "Patient"
+        pat_age = int(data.get("age", 30))
+        pat_gender = data.get("gender", "Male")
+        pat_phone = data.get("phone", "")
+        pat_email = data.get("email", "")
+        pin_hashed = hash_secret(raw_pin)
 
-    patient_id = data.get("patient_id")
-    if not patient_id:
-        patient_id, default_pin = generate_next_patient_id(conn)
-        digits = ''.join(c for c in str(patient_id) if c.isdigit())
-        new_pat_num = str(int(digits)) if digits else patient_id
-    else:
-        digits = ''.join(c for c in str(patient_id) if c.isdigit())
-        new_pat_num = str(int(digits)) if digits else patient_id
-        default_pin = f"PIN-{new_pat_num}"
+        if not existing_pat:
+            cursor.execute("""
+            INSERT INTO patients (patient_id, name, age, gender, contact, email, access_pin_hash, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                patient_id,
+                pat_name,
+                pat_age,
+                pat_gender,
+                pat_phone,
+                pat_email,
+                pin_hashed,
+                now_iso,
+            ))
+        # Security: Never overwrite an existing patient's credentials/PIN during appointment booking.
 
-    raw_pin = data.get("access_pin") or data.get("pin") or default_pin
-    now_iso = datetime.now().isoformat()
-    pat_name =data .get ("full_name")or data .get ("name")or "Patient"
-    pat_age =int (data .get ("age",30 ))
-    pat_gender =data .get ("gender","Male")
-    pat_phone =data .get ("phone","")
-    pat_email =data .get ("email","")
+        dept_val = data.get("department") or "General Medicine"
+        room_num, token_prefix, default_doc = resolve_opd_room(dept_val, data.get("room_number"))
+        next_tok_num = _next_room_token_number(cursor, room_num)
+        token_str = f"#{token_prefix}-{next_tok_num:02d}"
 
-
-    cursor .execute ("SELECT * FROM patients WHERE patient_id = ?",(patient_id ,))
-    existing_pat =cursor .fetchone ()
-
-    if not existing_pat :
-        cursor .execute ("""
-        INSERT INTO patients (patient_id, name, age, gender, contact, email, access_pin_hash, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """,(
-        patient_id ,
-        pat_name ,
-        pat_age ,
-        pat_gender ,
-        pat_phone ,
-        pat_email ,
-        hash_secret (raw_pin ),
-        now_iso 
+        cursor.execute("""
+        INSERT INTO patient_appointments (
+            appointment_id, patient_id, full_name, age, gender, phone, email, address,
+            emergency_contact, department, doctor_name, appointment_date, time_slot,
+            reason_for_visit, has_insurance, insurance_provider, policy_number, status,
+            access_pin, access_pin_hash, room_number, token_number, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Confirmed', ?, ?, ?, ?, ?)
+        """, (
+            appointment_id,
+            patient_id,
+            pat_name,
+            pat_age,
+            pat_gender,
+            pat_phone,
+            pat_email,
+            data.get("address") or "",
+            data.get("emergency_contact") or "",
+            dept_val,
+            data.get("doctor_name") or data.get("doctor") or default_doc,
+            data.get("appointment_date") or datetime.now().strftime("%Y-%m-%d"),
+            data.get("time_slot") or data.get("appointment_time") or "10:00 AM - 10:30 AM",
+            data.get("reason_for_visit") or data.get("reason") or data.get("symptoms") or "General Clinical Consultation",
+            1 if (data.get("has_insurance") or data.get("insurance_covered")) else 0,
+            data.get("insurance_provider") or "",
+            data.get("policy_number") or "",
+            "[HASHED]",
+            pin_hashed,
+            room_num,
+            token_str,
+            now_iso,
         ))
-    else :
-        cursor .execute ("""
-        UPDATE patients SET name = ?, age = ?, gender = ?, contact = ?, email = ?, access_pin_hash = ?
-        WHERE patient_id = ?
-        """,(
-        pat_name ,
-        pat_age ,
-        pat_gender ,
-        pat_phone ,
-        pat_email ,
-        hash_secret (raw_pin ),
-        patient_id 
-        ))
+        conn.commit()
+
+        cursor.execute("SELECT * FROM patient_appointments WHERE appointment_id = ?", (appointment_id,))
+        new_apt = cursor.fetchone()
+        res = dict(new_apt)
+        res.pop("access_pin_hash", None)
+        res.pop("access_pin", None)
+        if not existing_pat:
+            # Return generated temporary access PIN strictly once on initial registration response
+            res["access_pin"] = raw_pin
+            res["pin"] = raw_pin
+        res["patient_id"] = patient_id
+        return res
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
-    dept_val = data.get("department") or "General Medicine"
-    room_num, token_prefix, default_doc = resolve_opd_room(dept_val, data.get("room_number"))
-    next_tok_num = _next_room_token_number(cursor, room_num)
-    token_str = f"#{token_prefix}-{next_tok_num:02d}"
-
-    cursor .execute ("""
-    INSERT INTO patient_appointments (
-        appointment_id, patient_id, full_name, age, gender, phone, email, address,
-        emergency_contact, department, doctor_name, appointment_date, time_slot,
-        reason_for_visit, has_insurance, insurance_provider, policy_number, status, access_pin,
-        room_number, token_number, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Confirmed', ?, ?, ?, ?)
-    """,(
-    appointment_id ,
-    patient_id ,
-    pat_name ,
-    pat_age ,
-    pat_gender ,
-    pat_phone ,
-    pat_email ,
-    data .get ("address") or "",
-    data .get ("emergency_contact") or "",
-    dept_val,
-    data .get ("doctor_name") or data .get ("doctor") or default_doc,
-    data .get ("appointment_date") or datetime .now ().strftime ("%Y-%m-%d"),
-    data .get ("time_slot") or data .get ("appointment_time") or "10:00 AM - 10:30 AM",
-    data .get ("reason_for_visit") or data .get ("reason") or data .get ("symptoms") or "General Clinical Consultation",
-    1 if (data .get ("has_insurance") or data .get ("insurance_covered")) else 0 ,
-    data .get ("insurance_provider") or "",
-    data .get ("policy_number") or "",
-    raw_pin ,
-    room_num,
-    token_str,
-    now_iso 
-    ))
-
-    conn .commit ()
-
-    cursor .execute ("SELECT * FROM patient_appointments WHERE appointment_id = ?",(appointment_id ,))
-    new_apt =cursor .fetchone ()
-    conn .close ()
-
-    res =dict (new_apt )
-    res ["access_pin"]=raw_pin 
-    res ["pin"]=raw_pin 
-    res ["patient_id"]=patient_id 
-    return res 
+def _sanitize_appointment_row(row_dict: Dict[str, Any]) -> Dict[str, Any]:
+    row_dict.pop("access_pin", None)
+    row_dict.pop("access_pin_hash", None)
+    return row_dict
 
 
 def list_patient_appointments (patient_id :Optional [str ]=None ,limit :int =50 )->List [Dict [str ,Any ]]:
     conn =get_db_connection ()
-    cursor =conn .cursor ()
-    if patient_id :
-        cursor .execute ("SELECT * FROM patient_appointments WHERE patient_id = ? ORDER BY id DESC LIMIT ?",(patient_id ,limit ))
-    else :
-        cursor .execute ("SELECT * FROM patient_appointments ORDER BY id DESC LIMIT ?",(limit ,))
-    rows =[dict (r )for r in cursor .fetchall ()]
-    conn .close ()
-    return rows 
+    try:
+        cursor =conn .cursor ()
+        if patient_id :
+            cursor .execute ("SELECT * FROM patient_appointments WHERE patient_id = ? ORDER BY id DESC LIMIT ?",(patient_id ,limit ))
+        else :
+            cursor .execute ("SELECT * FROM patient_appointments ORDER BY id DESC LIMIT ?",(limit ,))
+        return [_sanitize_appointment_row(dict (r ))for r in cursor .fetchall ()]
+    finally:
+        conn .close ()
 
 
 def get_patient_appointment (appointment_id :str )->Optional [Dict [str ,Any ]]:
     conn =get_db_connection ()
-    cursor =conn .cursor ()
-    cursor .execute ("SELECT * FROM patient_appointments WHERE appointment_id = ?",(appointment_id ,))
-    row =cursor .fetchone ()
-    conn .close ()
-    return dict (row )if row else None 
+    try:
+        cursor =conn .cursor ()
+        cursor .execute ("SELECT * FROM patient_appointments WHERE appointment_id = ?",(appointment_id ,))
+        row =cursor .fetchone ()
+        return _sanitize_appointment_row(dict (row ))if row else None
+    finally:
+        conn .close () 
 
 
 # ==============================================================================
@@ -2455,8 +2619,9 @@ def get_sms_history(
     # Mask phone numbers in returned data: show last 4 digits only
     for r in rows:
         ph = r.get("phone_number", "")
-        if ph and len(ph) > 4:
-            r["phone_number_masked"] = "*" * (len(ph) - 4) + ph[-4:]
+        masked = ("*" * max(3, len(ph) - 4) + ph[-4:]) if ph and len(ph) > 4 else "***"
+        r["phone_number_masked"] = masked
+        r["phone_number"] = masked
     return rows
 
 
@@ -2603,7 +2768,10 @@ def _next_room_token_number(cursor, room_num: str) -> int:
 
 
 def ensure_interlinked_demo_data(conn):
-    """Seeds realistic initial OPD appointments, prescriptions, and teleconsult notes if empty."""
+    """Seeds realistic initial OPD appointments, prescriptions, and teleconsult notes in non-production."""
+    is_prod = os.environ.get("AVENQRA_ENV", os.environ.get("ENVIRONMENT", "development")).strip().lower() in {"prod", "production"}
+    if is_prod or os.environ.get("AVENQRA_SEED_DEMO", "true").strip().lower() == "false":
+        return
     cursor = conn.cursor()
     now = datetime.now().isoformat()
     today = now[:10]
@@ -2613,23 +2781,23 @@ def ensure_interlinked_demo_data(conn):
         demo_apts = [
             ("APT-2026-101", "PAT-1001", "Priya Sharma", 28, "Female", "+91-9876543210", "priya.s@example.com",
              "General Medicine", "Dr. Priya Sharma, MD", today, "09:30 AM", "Fatigue & low hemoglobin review",
-             "In Consultation", "PIN-1001", "101", "#A-01", now, None),
+             "In Consultation", "[HASHED]", hash_secret("PIN-1001"), "101", "#A-01", now, None),
             ("APT-2026-102", "PAT-1002", "Rahul Verma", 43, "Male", "+91-9876543211", "rahul.v@example.com",
              "Cardiology", "Dr. Rajiv Menon, DM", today, "10:00 AM", "High fever & platelet monitoring",
-             "Confirmed", "PIN-1002", "104", "#C-01", now, None),
+             "Confirmed", "[HASHED]", hash_secret("PIN-1002"), "104", "#C-01", now, None),
             ("APT-2026-103", "PAT-1003", "Amitabh Sen", 65, "Male", "+91-9876543212", "amitabh.s@example.com",
              "General Medicine", "Dr. Priya Sharma, MD", today, "10:15 AM", "Liver panel follow-up",
-             "Confirmed", "PIN-1003", "101", "#A-02", now, None),
+             "Confirmed", "[HASHED]", hash_secret("PIN-1003"), "101", "#A-02", now, None),
             ("APT-2026-104", "PAT-1004", "Sunita Nair", 36, "Female", "+91-9876543213", "sunita.n@example.com",
              "Neurology", "Dr. Sunita Rao, DM", today, "10:30 AM", "Headache & thyroid evaluation",
-             "Confirmed", "PIN-1004", "202", "#N-01", now, None),
+             "Confirmed", "[HASHED]", hash_secret("PIN-1004"), "202", "#N-01", now, None),
         ]
         cursor.executemany("""
         INSERT INTO patient_appointments (
             appointment_id, patient_id, full_name, age, gender, phone, email,
             department, doctor_name, appointment_date, time_slot, reason_for_visit,
-            status, access_pin, room_number, token_number, created_at, completed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            status, access_pin, access_pin_hash, room_number, token_number, created_at, completed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, demo_apts)
     else:
         # Backfill room_number / token_number on legacy appointments created without them
@@ -2667,8 +2835,12 @@ def ensure_interlinked_demo_data(conn):
     conn.commit()
 
 
-def get_live_opd_queue(patient_id: Optional[str] = None) -> Dict[str, Any]:
-    """Builds the live OPD queue grouped by consultation room + flat status list."""
+def get_live_opd_queue(
+    patient_id: Optional[str] = None,
+    public_safe: bool = False,
+    viewer_patient_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Builds the live OPD queue. When public_safe=True, omits names/IDs/notes from other patients."""
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
@@ -2691,25 +2863,30 @@ def get_live_opd_queue(patient_id: Optional[str] = None) -> Dict[str, Any]:
 
         queue_flat: List[Dict[str, Any]] = []
         active_ticker = None
+        viewer_up = str(viewer_patient_id or "").strip().upper()
 
         for apt in rows:
             r_num, pfx, default_doc = resolve_opd_room(apt.get("department"), apt.get("room_number"))
             token = (apt.get("token_number") or "").strip() or f"#{pfx}-{apt['id']:02d}"
             status_val = (apt.get("status") or "Confirmed").strip()
+            apt_pid_up = str(apt.get("patient_id") or "").strip().upper()
+            is_owner = bool(viewer_up and apt_pid_up == viewer_up)
+            redact = public_safe and not is_owner
+
             item = {
-                "appointment_id": apt["appointment_id"],
-                "patient_id": apt["patient_id"],
-                "full_name": apt["full_name"],
-                "age": apt.get("age"),
-                "gender": apt.get("gender"),
+                "appointment_id": apt["appointment_id"] if not redact else f"TOK-{apt['id']:03d}",
+                "patient_id": apt["patient_id"] if not redact else "REDACTED",
+                "full_name": apt["full_name"] if not redact else f"Token {token}",
+                "age": apt.get("age") if not redact else None,
+                "gender": apt.get("gender") if not redact else None,
                 "department": apt.get("department") or OPD_ROOM_MAP[r_num]["dept"],
                 "doctor_name": apt.get("doctor_name") or default_doc,
                 "room_number": r_num,
                 "token_number": token,
                 "time_slot": apt.get("time_slot") or "Walk-In",
-                "reason_for_visit": apt.get("reason_for_visit") or "OPD Consultation",
+                "reason_for_visit": (apt.get("reason_for_visit") or "OPD Consultation") if not redact else "OPD Consultation",
                 "status": status_val,
-                "doctor_notes": apt.get("doctor_notes") or "",
+                "doctor_notes": (apt.get("doctor_notes") or "") if not redact else "",
                 "created_at": apt.get("created_at"),
                 "completed_at": apt.get("completed_at"),
             }
@@ -2723,8 +2900,9 @@ def get_live_opd_queue(patient_id: Optional[str] = None) -> Dict[str, Any]:
                 room_bucket["completed"].append(item)
             elif low in ("in consultation", "in_consultation", "serving", "active"):
                 room_bucket["now_serving"] = item
+                label = token if public_safe else f"{token} ({item['full_name']})"
                 active_ticker = (
-                    f"Now Serving: Token {token} ({item['full_name']}) in Room {r_num} "
+                    f"Now Serving: Token {label} in Room {r_num} "
                     f"({room_bucket['department']} • {room_bucket['doctor']})"
                 )
             elif low not in ("cancelled",):
@@ -2742,8 +2920,9 @@ def get_live_opd_queue(patient_id: Optional[str] = None) -> Dict[str, Any]:
                 total_serving += 1
 
         patient_status = None
-        if patient_id:
-            pat_items = [q for q in queue_flat if q["patient_id"] == patient_id]
+        target_pid = viewer_patient_id or (patient_id if not public_safe else None)
+        if target_pid:
+            pat_items = [q for q in queue_flat if str(q["patient_id"]).upper() == str(target_pid).upper()]
             if pat_items:
                 latest = pat_items[-1]
                 r_b = rooms_out.get(latest["room_number"], {})
@@ -2758,8 +2937,9 @@ def get_live_opd_queue(patient_id: Optional[str] = None) -> Dict[str, Any]:
             if total_waiting > 0:
                 first_waiting = next((q for q in queue_flat if q["status"].lower() not in ("completed", "cancelled")), None)
                 if first_waiting:
+                    lbl = first_waiting["token_number"] if public_safe else f"{first_waiting['token_number']} ({first_waiting['full_name']})"
                     active_ticker = (
-                        f"Next in Queue: Token {first_waiting['token_number']} ({first_waiting['full_name']}) "
+                        f"Next in Queue: Token {lbl} "
                         f"for Room {first_waiting['room_number']} ({first_waiting['department']})"
                     )
             else:
@@ -2979,6 +3159,109 @@ def list_patient_prescriptions(patient_id: Optional[str] = None, limit: int = 50
         conn.close()
 
 
+def check_duplicate_report_hash(content_sha256: str) -> Optional[Dict[str, Any]]:
+    """Checks if a lab report with the exact SHA-256 content hash already exists."""
+    if not content_sha256:
+        return None
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT report_id, patient_id, test_category, created_at FROM lab_reports WHERE content_sha256 = ? LIMIT 1",
+            (content_sha256,),
+        )
+        row = cur.fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def get_patient_biomarker_trends(
+    patient_id: str,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Aggregates longitudinal numeric biomarkers across lab_reports & verified edits,
+    enforcing unit-consistency flags, reference ranges, and clinician annotation markers.
+    """
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT report_id, test_category, report_data, verification_state, verified_by, doctor_remarks, created_at
+            FROM lab_reports
+            WHERE patient_id = ?
+            ORDER BY created_at ASC
+            """,
+            (patient_id,),
+        )
+        reports = [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+    series: Dict[str, List[Dict[str, Any]]] = {}
+    units_by_key: Dict[str, set] = {}
+
+    for rep in reports:
+        rep_date = str(rep.get("created_at") or "")[:10]
+        if start_date and rep_date < start_date:
+            continue
+        if end_date and rep_date > end_date:
+            continue
+        try:
+            data = json.loads(rep["report_data"]) if isinstance(rep.get("report_data"), str) else rep.get("report_data", {})
+        except Exception:
+            data = {}
+        if not isinstance(data, dict):
+            continue
+
+        for k, v in data.items():
+            if str(k).lower() in ("age", "sex", "gender", "patient_age", "patient_gender"):
+                continue
+            raw_val = v.get("value", v) if isinstance(v, dict) else v
+            try:
+                num_val = float(raw_val)
+            except (ValueError, TypeError):
+                continue
+            unit = str(v.get("unit", "")).strip() if isinstance(v, dict) else ""
+            ref_range = str(v.get("ref", v.get("reference_range", ""))).strip() if isinstance(v, dict) else ""
+            flag = str(v.get("flag", v.get("status", "NORMAL"))).upper() if isinstance(v, dict) else "NORMAL"
+            canon = str(k).upper().strip()
+            units_by_key.setdefault(canon, set()).add(unit or "unspecified")
+            series.setdefault(canon, []).append(
+                {
+                    "date": rep.get("created_at"),
+                    "report_id": rep.get("report_id"),
+                    "value": num_val,
+                    "unit": unit,
+                    "reference_range": ref_range,
+                    "abnormality_flag": flag,
+                    "verification_state": rep.get("verification_state") or "Pending review",
+                    "clinician_annotation": rep.get("doctor_remarks") or "",
+                }
+            )
+
+    formatted_trends = {}
+    for key, points in series.items():
+        unit_set = {u for u in units_by_key.get(key, set()) if u != "unspecified"}
+        formatted_trends[key] = {
+            "biomarker": key,
+            "points": points,
+            "point_count": len(points),
+            "unit_consistent": len(unit_set) <= 1,
+            "units_observed": sorted(units_by_key.get(key, set())),
+        }
+
+    return {
+        "patient_id": patient_id,
+        "biomarkers": formatted_trends,
+        "biomarker_count": len(formatted_trends),
+        "arbitrary_health_score_omitted": True,
+    }
+
+
 def save_teleconsult_session(data: Dict[str, Any]) -> Dict[str, Any]:
     """Persists a live Telehealth encounter transcript, vitals, and SOAP note in SQLite."""
     conn = get_db_connection()
@@ -3083,5 +3366,108 @@ def list_teleconsult_sessions(patient_id: Optional[str] = None, limit: int = 25)
         return out
     finally:
         conn.close()
+
+
+def check_duplicate_report_hash(content_sha256: str) -> Optional[Dict[str, Any]]:
+    """Checks if a lab report with the exact SHA-256 content hash already exists."""
+    if not content_sha256:
+        return None
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT report_id, patient_id, test_category, created_at FROM lab_reports WHERE content_sha256 = ? LIMIT 1",
+            (content_sha256,),
+        )
+        row = cur.fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def get_patient_biomarker_trends(
+    patient_id: str,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Aggregates longitudinal numeric biomarkers across lab_reports & verified edits,
+    enforcing unit-consistency flags, reference ranges, and clinician annotation markers.
+    """
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT report_id, test_category, report_data, verification_state, verified_by, doctor_remarks, created_at
+            FROM lab_reports
+            WHERE patient_id = ?
+            ORDER BY created_at ASC
+            """,
+            (patient_id,),
+        )
+        reports = [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+    series: Dict[str, List[Dict[str, Any]]] = {}
+    units_by_key: Dict[str, set] = {}
+
+    for rep in reports:
+        rep_date = str(rep.get("created_at") or "")[:10]
+        if start_date and rep_date < start_date:
+            continue
+        if end_date and rep_date > end_date:
+            continue
+        try:
+            data = json.loads(rep["report_data"]) if isinstance(rep.get("report_data"), str) else rep.get("report_data", {})
+        except Exception:
+            data = {}
+        if not isinstance(data, dict):
+            continue
+
+        for k, v in data.items():
+            if str(k).lower() in ("age", "sex", "gender", "patient_age", "patient_gender"):
+                continue
+            raw_val = v.get("value", v) if isinstance(v, dict) else v
+            try:
+                num_val = float(raw_val)
+            except (ValueError, TypeError):
+                continue
+            unit = str(v.get("unit", "")).strip() if isinstance(v, dict) else ""
+            ref_range = str(v.get("ref", v.get("reference_range", ""))).strip() if isinstance(v, dict) else ""
+            flag = str(v.get("flag", v.get("status", "NORMAL"))).upper() if isinstance(v, dict) else "NORMAL"
+            canon = str(k).upper().strip()
+            units_by_key.setdefault(canon, set()).add(unit or "unspecified")
+            series.setdefault(canon, []).append(
+                {
+                    "date": rep.get("created_at"),
+                    "report_id": rep.get("report_id"),
+                    "value": num_val,
+                    "unit": unit,
+                    "reference_range": ref_range,
+                    "abnormality_flag": flag,
+                    "verification_state": rep.get("verification_state") or "Pending review",
+                    "clinician_annotation": rep.get("doctor_remarks") or "",
+                }
+            )
+
+    formatted_trends = {}
+    for key, points in series.items():
+        unit_set = {u for u in units_by_key.get(key, set()) if u != "unspecified"}
+        formatted_trends[key] = {
+            "biomarker": key,
+            "points": points,
+            "point_count": len(points),
+            "unit_consistent": len(unit_set) <= 1,
+            "units_observed": sorted(units_by_key.get(key, set())),
+        }
+
+    return {
+        "patient_id": patient_id,
+        "biomarkers": formatted_trends,
+        "biomarker_count": len(formatted_trends),
+        "arbitrary_health_score_omitted": True,
+    }
 
 

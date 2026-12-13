@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: avenqra-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-avenqra_db}
+      POSTGRES_USER: ${POSTGRES_USER:-avenqra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev_local_postgres_change_me}
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-avenqra} -d ${POSTGRES_DB:-avenqra_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: avenqra-api
+    environment:
+      AVENQRA_ENV: ${AVENQRA_ENV:-development}
+      AVENQRA_SEED_DEMO: ${AVENQRA_SEED_DEMO:-true}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-local-only-replace-before-deploy}
+      PATHOLOGY_SECRET_KEY: ${PATHOLOGY_SECRET_KEY:-dev-local-only-replace-before-deploy}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+      SUPABASE_DB_HOST: ${SUPABASE_DB_HOST:-}
+      SUPABASE_DB_PORT: ${SUPABASE_DB_PORT:-6543}
+      SUPABASE_DB_USER: ${SUPABASE_DB_USER:-}
+      SUPABASE_DB_PASSWORD: ${SUPABASE_DB_PASSWORD:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - avenqra_sqlite_data:/app/disease_prediction/data
+
+volumes:
+  avenqra_sqlite_data:

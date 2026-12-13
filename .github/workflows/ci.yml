@@ -1,0 +1,42 @@
+name: Avenqra AI CI
+
+on:
+  push:
+    branches: ["main", "feat/*"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  backend-security-and-clinical-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: disease_prediction
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system libs & Python dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y libglib2.0-0 libgl1
+          python -m pip install --upgrade pip
+          pip install -r ../requirements.txt
+          pip install pytest
+
+      - name: Syntax verification (py_compile)
+        run: |
+          python -m py_compile api/*.py hospital_operations/*.py
+
+      - name: Run P0 security & P1-P3 clinical test suites
+        env:
+          PYTHONPATH: ".:.."
+          AVENQRA_ENV: "development"
+          AVENQRA_SEED_DEMO: "true"
+        run: |
+          pytest test_p0_security_regression.py test_p1_p2_p3_enterprise.py test_security_lockout.py test_sms_gateway.py test_api.py test_pathology_system.py -v --tb=short

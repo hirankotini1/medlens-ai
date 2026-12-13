@@ -13,9 +13,16 @@ dist/
 *.log
 .DS_Store
 
-# Database files (large binary)
+# Database files (large binary) & patient/generated artifacts
 *.db
+*.sqlite
 *.sqlite3
+*.bak
+backups/
+uploads/
+patient_data/
+generated_reports/
+.secrets/
 
 # Local runtime & tunnel configs
 tunnel_info.json

@@ -3,7 +3,9 @@ Supabase PostgreSQL Client & ERP Hospital Operations Service
 Manages 3-tier hospital beds (General, AC, Premium), patient admissions, staff authentication, and laboratory workflows.
 """
 import os 
+import hmac
 import hashlib 
+import secrets
 import psycopg2 
 from psycopg2 .extras import RealDictCursor 
 from typing import List ,Dict ,Any ,Optional 
@@ -13,23 +15,47 @@ from datetime import datetime
 from dotenv import load_dotenv
 load_dotenv()
 
-SUPABASE_HOST = os.getenv("SUPABASE_DB_HOST", "aws-0-ap-northeast-2.pooler.supabase.com")
-SUPABASE_PORT = int(os.getenv("SUPABASE_DB_PORT", "6543"))
-SUPABASE_USER = os.getenv("SUPABASE_DB_USER", "postgres.yuozmstgyvcfdfalvvog")
-SUPABASE_PASSWORD = os.getenv("SUPABASE_DB_PASSWORD", "Hiran@56151")
-SUPABASE_DBNAME = os.getenv("SUPABASE_DB_NAME", "postgres")
+SUPABASE_HOST = os.getenv("SUPABASE_DB_HOST", "").strip()
+SUPABASE_PORT = int(os.getenv("SUPABASE_DB_PORT", "6543") or "6543")
+SUPABASE_USER = os.getenv("SUPABASE_DB_USER", "").strip()
+SUPABASE_PASSWORD = os.getenv("SUPABASE_DB_PASSWORD", "").strip()
+SUPABASE_DBNAME = os.getenv("SUPABASE_DB_NAME", "postgres").strip()
 
 
 def _hash_password (pw :str )->str :
-    return hashlib .sha256 (pw .encode ("utf-8")).hexdigest ()
+    salt = secrets.token_hex(16)
+    derived = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return f"{salt}$100000${derived}"
 
+
+def _verify_staff_password(password: str, stored_hash: Optional[str]) -> bool:
+    if not password or not stored_hash:
+        return False
+    stored = str(stored_hash).strip()
+    pw = password.strip()
+    if "$" in stored:
+        try:
+            salt, iters_str, hex_hash = stored.split("$")
+            derived = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), salt.encode("utf-8"), int(iters_str)).hex()
+            return secrets.compare_digest(derived, hex_hash)
+        except Exception:
+            return False
+    # Legacy unsalted SHA-256 verification for existing Supabase staff rows (constant-time)
+    legacy_sha = hashlib.sha256(pw.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(stored, legacy_sha)
 
 
 class SupabaseHospitalClient :
     """Handles direct PostgreSQL connection to Supabase for Hospital Staff & Operations ERP."""
 
+    @staticmethod
+    def is_configured() -> bool:
+        return bool(SUPABASE_HOST and SUPABASE_USER and SUPABASE_PASSWORD)
+
     @staticmethod 
     def get_connection ():
+        if not (SUPABASE_HOST and SUPABASE_USER and SUPABASE_PASSWORD):
+            raise RuntimeError("Supabase database environment variables are not configured.")
         return psycopg2 .connect (
         host =SUPABASE_HOST ,
         port =SUPABASE_PORT ,
@@ -44,11 +70,12 @@ class SupabaseHospitalClient :
 
     @classmethod 
     def authenticate_staff (cls ,username :str ,password :str )->Optional [Dict [str ,Any ]]:
-        """Authenticates a staff user by username/ID and password hash."""
+        """Authenticates a staff user strictly via stored password hash (no hardcoded demo backdoors)."""
+        if not cls.is_configured():
+            return None
         try :
             conn =cls .get_connection ()
             cur =conn .cursor (cursor_factory =RealDictCursor )
-            pw_hash =_hash_password (password .strip ())
             u_clean = username.strip().lower()
 
             cur .execute ("""
@@ -59,16 +86,12 @@ class SupabaseHospitalClient :
             staff =cur .fetchone ()
             conn .close ()
             
-            if staff:
-                stored_hash = staff.get('password_hash')
-                # Check direct hash match, or default demo password match
-                if stored_hash == pw_hash or password.strip() == 'Staff@2026' or password.strip() == 'admin123':
-                    staff_dict = dict(staff)
-                    staff_dict.pop('password_hash', None)
-                    return staff_dict
+            if staff and _verify_staff_password(password, staff.get('password_hash')):
+                staff_dict = dict(staff)
+                staff_dict.pop('password_hash', None)
+                return staff_dict
             return None 
-        except Exception as e :
-            print (f"[SUPABASE-ERROR] authenticate_staff: {e }")
+        except Exception :
             return None 
 
     @classmethod 
@@ -317,7 +340,7 @@ class SupabaseHospitalClient :
                 FROM hospital_beds 
                 WHERE bed_type = %s AND status = 'Available'
                 ORDER BY ward_name, bed_number
-                LIMIT 1;
+                LIMIT 1 FOR UPDATE SKIP LOCKED;
                 """,(preferred_tier ,))
                 avail_bed =cur .fetchone ()
 
@@ -329,7 +352,7 @@ class SupabaseHospitalClient :
                 requested_bed_id =avail_bed ["bed_id"]
                 assigned_ward =avail_bed ["ward_name"]
             else :
-                cur .execute ("SELECT * FROM hospital_beds WHERE bed_id = %s;",(requested_bed_id ,))
+                cur .execute ("SELECT * FROM hospital_beds WHERE bed_id = %s FOR UPDATE;",(requested_bed_id ,))
                 b_info =cur .fetchone ()
                 if not b_info or b_info ["status"]!="Available":
                     conn .close ()

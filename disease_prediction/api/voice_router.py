@@ -29,17 +29,20 @@ try:
     from disease_prediction.api.voice_service.language_config import SUPPORTED_LANGUAGES, get_language
     from disease_prediction.api.voice_service.odia_service import convert_to_odia, is_odia_text
     from disease_prediction.api import database as db
+    from disease_prediction.api import security as sec
 except ImportError:
     try:
         from voice_service.voice_manager import get_voice_manager
         from voice_service.language_config import SUPPORTED_LANGUAGES, get_language
         from voice_service.odia_service import convert_to_odia, is_odia_text
         import database as db
+        import security as sec
     except ImportError:
         from api.voice_service.voice_manager import get_voice_manager
         from api.voice_service.language_config import SUPPORTED_LANGUAGES, get_language
         from api.voice_service.odia_service import convert_to_odia, is_odia_text
         from api import database as db
+        from api import security as sec
 
 router = APIRouter(prefix="/api/voice", tags=["Multilingual Voice Engine"])
 
@@ -98,12 +101,12 @@ def voice_health():
                 "Enable BHASHINI_ENABLED or AI4BHARAT_ENABLED for server-side multilingual STT/TTS."
             ),
         }
-    except Exception as e:
+    except Exception:
         logger.exception("[VoiceHealth] Error generating voice health status")
         return {
             "status": "degraded",
             "voice_enabled": True,
-            "error": str(e),
+            "error": "Voice provider unavailable",
             "fallback": "browser",
         }
 
@@ -265,13 +268,56 @@ def convert_speech_to_odia(payload: OdiaConvertRequest):
     }
 
 
+def _authorize_voice_case_access(
+    case_id: str,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+) -> Dict[str, Any]:
+    """Enforces staff, case owner, or scoped case_session token for voice transcript PHI."""
+    auth_claim: Optional[Dict[str, Any]] = None
+    if x_case_token:
+        c_payload = sec.verify_and_decode_token(x_case_token.strip())
+        if c_payload and c_payload.get("case_id") == case_id:
+            auth_claim = c_payload
+
+    if auth_claim is None:
+        auth = sec.resolve_bearer_payload(authorization)
+        if not auth:
+            raise HTTPException(status_code=401, detail="Authentication required for clinical transcript access.")
+        auth_claim = auth
+
+    case = db.get_clinical_case(case_id)
+    if not case:
+        if not sec.is_staff_auth(auth_claim, sec.CLINICAL_AND_OPS_ROLES) and not (
+            auth_claim.get("role") == "case_session" and auth_claim.get("case_id") == case_id
+        ):
+            raise HTTPException(status_code=403, detail="Access denied for this case transcript.")
+        raise HTTPException(status_code=404, detail=f"Case '{case_id}' not found.")
+
+    if sec.is_staff_auth(auth_claim, sec.CLINICAL_AND_OPS_ROLES):
+        return auth_claim
+
+    if auth_claim.get("role") == "case_session" and auth_claim.get("case_id") == case_id:
+        return auth_claim
+
+    if sec.normalize_role(auth_claim.get("role")) == "patient" and case.get("patient_id") == auth_claim.get("patient_id"):
+        return auth_claim
+
+    raise HTTPException(status_code=403, detail="Access denied for this case transcript.")
+
+
 @router.post("/save-transcript")
-def save_voice_transcript(payload: TranscriptSaveRequest):
+def save_voice_transcript(
+    payload: TranscriptSaveRequest,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """
     Saves a voice session transcript entry to the database.
     Called after patient confirms their spoken answer.
     Raw audio is NOT stored — only text transcript is persisted.
     """
+    _authorize_voice_case_access(payload.case_id, authorization=authorization, x_case_token=x_case_token)
     try:
         result = db.save_voice_transcript(
             case_id=payload.case_id,
@@ -285,17 +331,22 @@ def save_voice_transcript(payload: TranscriptSaveRequest):
             source=payload.source,
         )
         return {"status": "saved", "transcript_id": result.get("transcript_id"), "case_id": payload.case_id}
-    except Exception as e:
+    except Exception:
         logger.exception("[VoiceTranscript] Error saving transcript")
-        raise HTTPException(status_code=500, detail=f"Failed to save transcript: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to save transcript.")
 
 
 @router.get("/transcripts/{case_id}")
-def get_case_transcripts(case_id: str):
+def get_case_transcripts(
+    case_id: str,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """
     Returns all voice transcripts for a clinical case.
     Used by the Doctor Console to view original patient voice responses.
     """
+    _authorize_voice_case_access(case_id, authorization=authorization, x_case_token=x_case_token)
     try:
         transcripts = db.get_voice_transcripts(case_id)
         return {
@@ -303,6 +354,6 @@ def get_case_transcripts(case_id: str):
             "total": len(transcripts),
             "transcripts": transcripts,
         }
-    except Exception as e:
+    except Exception:
         logger.exception(f"[VoiceTranscript] Error fetching transcripts for {case_id}")
-        raise HTTPException(status_code=500, detail=f"Failed to fetch transcripts: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to fetch transcripts.")

@@ -24,19 +24,99 @@ try:
     from disease_prediction.api import case_taking_engine as engine
     from disease_prediction.api import report_extractor
     from disease_prediction.api import clinical_interview as ci
+    from disease_prediction.api import security as sec
 except ImportError:
     try:
         import database as db
         import case_taking_engine as engine
         import report_extractor
         import clinical_interview as ci
+        import security as sec
     except ImportError:
         from api import database as db
         from api import case_taking_engine as engine
         from api import report_extractor
         from api import clinical_interview as ci
+        from api import security as sec
 
 router = APIRouter(prefix="/api/cases", tags=["SIH Clinical Case-Taking"])
+
+
+def _authorize_case_access(
+    case_id: str,
+    authorization: Optional[str] = None,
+    x_case_token: Optional[str] = None,
+    require_staff: bool = False,
+) -> Dict[str, Any]:
+    """Enforces case ownership, signed case-session token, or staff RBAC before DB lookups."""
+    auth_claim: Optional[Dict[str, Any]] = None
+    if not require_staff and x_case_token:
+        c_payload = sec.verify_and_decode_token(x_case_token.strip())
+        if c_payload and c_payload.get("case_id") == case_id:
+            auth_claim = c_payload
+
+    if auth_claim is None:
+        auth = sec.resolve_bearer_payload(authorization)
+        if not auth:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication required to access this clinical case.",
+            )
+        auth_claim = auth
+
+    if require_staff and not sec.is_staff_auth(auth_claim, sec.CLINICAL_AND_OPS_ROLES):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Staff privileges required for this clinical action.",
+        )
+
+    case = db.get_clinical_case(case_id)
+    if not case:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Case '{case_id}' not found.")
+
+    if sec.is_staff_auth(auth_claim, sec.CLINICAL_AND_OPS_ROLES):
+        return auth_claim
+
+    if auth_claim.get("role") == "case_session" and auth_claim.get("case_id") == case_id:
+        return auth_claim
+
+    if sec.normalize_role(auth_claim.get("role")) == sec.ROLE_PATIENT and case.get("patient_id") == auth_claim.get("patient_id"):
+        return auth_claim
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Access denied: you are not authorized to access this case.",
+    )
+
+
+def _authorize_case_start(
+    patient_id: str,
+    authorization: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Requires staff auth or matching patient auth to open a case for an existing registered patient.
+    Walk-in/unregistered kiosk IDs (UNREG-*, WALKIN-*, NEW-*, TEMP-*, GUEST*) are permitted without login.
+    """
+    p_upper = str(patient_id or "").strip().upper()
+    is_kiosk_id = p_upper in ("UNREGISTERED", "GUEST", "GUEST_PATIENT") or p_upper.startswith(
+        ("UNREG-", "WALKIN-", "NEW-", "TEMP-")
+    )
+    auth = sec.resolve_bearer_payload(authorization)
+    if auth:
+        if sec.is_staff_auth(auth, sec.CLINICAL_AND_OPS_ROLES):
+            return auth
+        if sec.normalize_role(auth.get("role")) == sec.ROLE_PATIENT and str(auth.get("patient_id", "")).upper() == p_upper:
+            return auth
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot initiate a clinical case for another patient.",
+        )
+    if not is_kiosk_id and p_upper:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Patient or clinician authentication required to initiate a case for a registered Patient ID.",
+        )
+    return None
 
 
 # ==============================================================================
@@ -137,13 +217,18 @@ def get_ayush_fields():
     return {"fields": engine.AYUSH_FIELDS}
 
 @router.post("/start")
-def start_case_session(payload: CaseStartRequest):
+def start_case_session(
+    payload: CaseStartRequest,
+    authorization: Optional[str] = Header(None),
+):
     """Initializes a new case-taking session with explicit consent."""
     if not payload.consent_given:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Patient consent is mandatory before starting clinical case taking."
         )
+
+    _authorize_case_start(payload.patient_id, authorization=authorization)
 
     patient = db.get_patient_by_id(payload.patient_id)
     if not patient:
@@ -152,13 +237,15 @@ def start_case_session(payload: CaseStartRequest):
         if is_unreg_id:
             try:
                 db.create_patient(
-                    patient_id=payload.patient_id,
-                    name="Unregistered Patient",
-                    age=0,
-                    gender="Not provided",
-                    contact="Not provided",
-                    email="Not provided",
-                    access_pin="PIN-0000"
+                    {
+                        "patient_id": payload.patient_id,
+                        "name": "Unregistered Patient",
+                        "age": 0,
+                        "gender": "Not provided",
+                        "contact": "Not provided",
+                        "email": "Not provided",
+                        "access_pin": f"PIN-{secrets.randbelow(900000) + 100000}",
+                    }
                 )
                 patient = db.get_patient_by_id(payload.patient_id)
             except Exception:
@@ -177,10 +264,15 @@ def start_case_session(payload: CaseStartRequest):
         abha_id=payload.abha_id,
         consent_text=payload.consent_text
     )
+    case_token = sec.generate_signed_token(
+        {"case_id": case_row["case_id"], "patient_id": target_patient_id, "role": "case_session"},
+        expire_seconds=14400,
+    )
 
     return {
         "status": "initialized",
         "case_id": case_row["case_id"],
+        "case_token": case_token,
         "patient_id": target_patient_id,
         "patient_name": patient.get("name", "Outpatient"),
         "created_at": case_row["created_at"],
@@ -188,28 +280,46 @@ def start_case_session(payload: CaseStartRequest):
     }
 
 @router.get("/{case_id}")
-def get_case_details(case_id: str):
+def get_case_details(
+    case_id: str,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """Retrieves full case details, history sections, attached documents, and summary."""
+    _authorize_case_access(case_id, authorization=authorization, x_case_token=x_case_token)
     case = db.get_clinical_case(case_id)
     if not case:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Case '{case_id}' not found.")
     return case
 
 @router.get("/patient/{patient_id}")
-def get_patient_cases(patient_id: str):
+def get_patient_cases(
+    patient_id: str,
+    auth: Dict[str, Any] = Depends(sec.require_authenticated_user),
+):
     """Retrieves all clinical cases for a specific patient."""
+    sec.assert_patient_or_staff_access(patient_id, auth, sec.CLINICAL_AND_OPS_ROLES)
     cases = db.list_patient_clinical_cases(patient_id)
     return {"patient_id": patient_id, "cases": cases}
 
 @router.get("/all/list")
-def list_all_cases(limit: int = 50):
+def list_all_cases(
+    limit: int = 50,
+    auth: Dict[str, Any] = Depends(sec.require_roles(sec.CLINICAL_AND_OPS_ROLES)),
+):
     """Lists recent clinical cases for the Doctor Console triage board."""
     cases = db.list_all_clinical_cases(limit=limit)
     return {"cases": cases, "total": len(cases)}
 
 @router.post("/{case_id}/adaptive-questions")
-def get_adaptive_questions_endpoint(case_id: str, payload: AdaptiveQuestionsRequest):
+def get_adaptive_questions_endpoint(
+    case_id: str,
+    payload: AdaptiveQuestionsRequest,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """Generates adaptive, contextual follow-up questions based on patient's answers."""
+    _authorize_case_access(case_id, authorization=authorization, x_case_token=x_case_token)
     case = db.get_clinical_case(case_id)
     cc = payload.chief_complaint or (case.get("chief_complaint") if case else "") or ""
     lang = getattr(payload, "language", None) or "en-IN"
@@ -222,8 +332,14 @@ def get_adaptive_questions_endpoint(case_id: str, payload: AdaptiveQuestionsRequ
 
 
 @router.post("/{case_id}/save-section")
-def save_section_endpoint(case_id: str, payload: SaveSectionRequest):
+def save_section_endpoint(
+    case_id: str,
+    payload: SaveSectionRequest,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """Saves or updates a structured history section (Text or Voice recognized)."""
+    _authorize_case_access(case_id, authorization=authorization, x_case_token=x_case_token)
     case = db.get_clinical_case(case_id)
     if not case:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Case '{case_id}' not found.")
@@ -239,18 +355,26 @@ def save_section_endpoint(case_id: str, payload: SaveSectionRequest):
     return res
 
 @router.post("/{case_id}/attach-document")
-def attach_document_endpoint(case_id: str, payload: AttachDocumentRequest):
+def attach_document_endpoint(
+    case_id: str,
+    payload: AttachDocumentRequest,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """Associates an existing laboratory report or external medical document with the case."""
+    auth = _authorize_case_access(case_id, authorization=authorization, x_case_token=x_case_token)
     case = db.get_clinical_case(case_id)
     if not case:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Case '{case_id}' not found.")
 
     extracted_data = payload.extracted_data or {}
     
-    # If report_id is provided and extracted_data is empty, fetch official report data
+    # If report_id is provided and extracted_data is empty, fetch official report data with ownership check
     if payload.report_id and not extracted_data:
         rep = db.get_report_by_id(payload.report_id)
         if rep:
+            if not sec.is_staff_auth(auth, sec.CLINICAL_AND_OPS_ROLES) and rep.get("patient_id") != case.get("patient_id"):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot attach another patient's report.")
             extracted_data = rep.get("report_data", {})
 
     res = db.save_case_document(
@@ -266,19 +390,24 @@ def attach_document_endpoint(case_id: str, payload: AttachDocumentRequest):
 async def upload_and_attach_file(
     case_id: str,
     file: UploadFile = File(...),
-    document_type: str = Form("lab_report")
+    document_type: str = Form("lab_report"),
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
 ):
     """
     Uploads a new PDF/image file, parses parameters via MEDLENS Report Extractor,
     and attaches it to the active clinical case sheet.
     """
+    _authorize_case_access(case_id, authorization=authorization, x_case_token=x_case_token)
     case = db.get_clinical_case(case_id)
     if not case:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Case '{case_id}' not found.")
 
-    file_bytes = await file.read()
-    if not file_bytes:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    file_bytes, safe_ext = await sec.read_bounded_upload(
+        file,
+        max_bytes=15 * 1024 * 1024,
+        allowed_extensions=(".pdf", ".png", ".jpg", ".jpeg", ".csv", ".txt"),
+    )
 
     extracted_data = {}
     raw_text = ""
@@ -359,11 +488,17 @@ async def upload_and_attach_file(
 
 
 @router.post("/{case_id}/generate-summary")
-def generate_physician_summary_endpoint(case_id: str, payload: GenerateSummaryRequest):
+def generate_physician_summary_endpoint(
+    case_id: str,
+    payload: GenerateSummaryRequest,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """
     Compiles all patient recorded sections, linked documents, and red flags
     into a physician-ready structured summary sheet and marks the case as 'submitted'.
     """
+    _authorize_case_access(case_id, authorization=authorization, x_case_token=x_case_token)
     case = db.get_clinical_case(case_id)
     if not case:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Case '{case_id}' not found.")
@@ -406,7 +541,11 @@ def generate_physician_summary_endpoint(case_id: str, payload: GenerateSummaryRe
     }
 
 @router.post("/{case_id}/doctor-review")
-def doctor_review_endpoint(case_id: str, payload: DoctorReviewRequest):
+def doctor_review_endpoint(
+    case_id: str,
+    payload: DoctorReviewRequest,
+    auth: Dict[str, Any] = Depends(sec.require_roles(sec.CLINICAL_VERIFIER_ROLES)),
+):
     """Allows attending doctor to edit, verify, sign-off, and add notes to the case sheet."""
     case = db.get_clinical_case(case_id)
     if not case:
@@ -414,7 +553,7 @@ def doctor_review_endpoint(case_id: str, payload: DoctorReviewRequest):
 
     res = db.doctor_review_case(
         case_id=case_id,
-        doctor_id=payload.doctor_id,
+        doctor_id=auth.get("staff_id") or auth.get("username") or payload.doctor_id,
         doctor_notes=payload.doctor_notes,
         updated_summary=payload.updated_summary,
         status=payload.status
@@ -437,7 +576,10 @@ def doctor_review_endpoint(case_id: str, payload: DoctorReviewRequest):
 # ==============================================================================
 
 @router.post("/interview/start")
-def start_interview_endpoint(payload: InterviewStartRequest):
+def start_interview_endpoint(
+    payload: InterviewStartRequest,
+    authorization: Optional[str] = Header(None),
+):
     """
     Initializes a structured conversational clinical interview session.
     Enforces mandatory informed patient consent before beginning.
@@ -449,6 +591,8 @@ def start_interview_endpoint(payload: InterviewStartRequest):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Informed patient consent is mandatory to initiate clinical case-taking."
         )
+
+    _authorize_case_start(payload.patient_id, authorization=authorization)
 
     case_id = payload.case_id
     if not case_id:
@@ -486,10 +630,15 @@ def start_interview_endpoint(payload: InterviewStartRequest):
         first_q["why_asking"] = "Helps identify the primary reason for your medical consultation in your own words."
     ci.PatientStateManager.record_asked_question(state, first_q["id"])
     db.save_case_interview_state(case_id, state)
+    case_token = sec.generate_signed_token(
+        {"case_id": case_id, "patient_id": payload.patient_id, "role": "case_session"},
+        expire_seconds=14400,
+    )
 
     return {
         "status": "active",
         "case_id": case_id,
+        "case_token": case_token,
         "patient_id": payload.patient_id,
         "language_code": payload.language_code,
         "case_type": state.get("case_type", payload.case_type or "general"),
@@ -501,7 +650,11 @@ def start_interview_endpoint(payload: InterviewStartRequest):
     }
 
 @router.post("/interview/respond")
-def respond_interview_endpoint(payload: InterviewRespondRequest):
+def respond_interview_endpoint(
+    payload: InterviewRespondRequest,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """
     Core conversational interview step:
     1. Red flag scan (immediate pause and patient instructions if positive).
@@ -510,6 +663,7 @@ def respond_interview_endpoint(payload: InterviewRespondRequest):
     4. Contradiction & ambiguity check.
     5. Priority-driven next question selection with gap analysis.
     """
+    _authorize_case_access(payload.case_id, authorization=authorization, x_case_token=x_case_token)
     state = db.get_case_interview_state(payload.case_id)
     if not state:
         raise HTTPException(
@@ -701,8 +855,13 @@ def respond_interview_endpoint(payload: InterviewRespondRequest):
 
 
 @router.post("/interview/correct-fact")
-def correct_fact_endpoint(payload: InterviewCorrectFactRequest):
+def correct_fact_endpoint(
+    payload: InterviewCorrectFactRequest,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """Allows patient or clinician to explicitly rectify a previously noted fact."""
+    _authorize_case_access(payload.case_id, authorization=authorization, x_case_token=x_case_token)
     state = db.get_case_interview_state(payload.case_id)
     if not state:
         raise HTTPException(status_code=404, detail=f"Case '{payload.case_id}' state not found.")
@@ -725,7 +884,10 @@ def correct_fact_endpoint(payload: InterviewCorrectFactRequest):
     }
 
 @router.post("/interview/resolve-conflict")
-def resolve_conflict_endpoint(payload: InterviewResolveConflictRequest):
+def resolve_conflict_endpoint(
+    payload: InterviewResolveConflictRequest,
+    auth: Dict[str, Any] = Depends(sec.require_roles(sec.CLINICAL_VERIFIER_ROLES)),
+):
     """
     Updates the lifecycle status of a contradiction/conflict:
     UNRESOLVED, PATIENT_CONFIRMED, DOCUMENT_CONFIRMED, DOCTOR_RESOLVED.
@@ -739,7 +901,7 @@ def resolve_conflict_endpoint(payload: InterviewResolveConflictRequest):
         conflict_id=payload.conflict_id,
         status=payload.resolution_status,
         notes=payload.resolution_notes or "",
-        resolved_by=payload.resolved_by or "doctor"
+        resolved_by=auth.get("staff_id") or auth.get("username") or payload.resolved_by or "doctor"
     )
 
     db.save_case_interview_state(payload.case_id, state)
@@ -753,7 +915,11 @@ def resolve_conflict_endpoint(payload: InterviewResolveConflictRequest):
 
 @router.post("/interview/{case_id}/doctor-signoff")
 @router.post("/{case_id}/doctor-signoff")
-def doctor_signoff_endpoint(case_id: str, payload: DoctorReviewRequest):
+def doctor_signoff_endpoint(
+    case_id: str,
+    payload: DoctorReviewRequest,
+    auth: Dict[str, Any] = Depends(sec.require_roles(sec.CLINICAL_VERIFIER_ROLES)),
+):
     """
     Records formal attending physician review, clinical verification,
     and transitions case status from AI-ASSISTED DRAFT to DOCTOR VERIFIED.
@@ -764,7 +930,7 @@ def doctor_signoff_endpoint(case_id: str, payload: DoctorReviewRequest):
 
     ci.PatientStateManager.verify_doctor_signoff(
         state=state,
-        doctor_id=payload.doctor_id,
+        doctor_id=auth.get("staff_id") or auth.get("username") or payload.doctor_id,
         doctor_notes=payload.doctor_notes,
         updated_summary=payload.updated_summary
     )
@@ -793,8 +959,13 @@ def doctor_signoff_endpoint(case_id: str, payload: DoctorReviewRequest):
     }
 
 @router.post("/interview/verify-document")
-def verify_document_endpoint(payload: InterviewVerifyDocRequest):
+def verify_document_endpoint(
+    payload: InterviewVerifyDocRequest,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """Cross-references uploaded documents with interview statements."""
+    _authorize_case_access(payload.case_id, authorization=authorization, x_case_token=x_case_token)
     state = db.get_case_interview_state(payload.case_id)
     if not state:
         raise HTTPException(status_code=404, detail=f"Case '{payload.case_id}' state not found.")
@@ -811,17 +982,28 @@ def verify_document_endpoint(payload: InterviewVerifyDocRequest):
     }
 
 @router.get("/interview/{case_id}/state")
-def get_interview_state_endpoint(case_id: str, view: str = "patient"):
+def get_interview_state_endpoint(
+    case_id: str,
+    view: str = "patient",
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """Returns the patient state, sanitized according to view mode (patient vs physician)."""
+    auth = _authorize_case_access(case_id, authorization=authorization, x_case_token=x_case_token)
     state = db.get_case_interview_state(case_id)
     if not state:
         raise HTTPException(status_code=404, detail=f"No interview state found for case '{case_id}'.")
-    is_physician = (view.lower() in ["physician", "doctor"])
+    is_physician = (view.lower() in ["physician", "doctor"]) and sec.is_staff_auth(auth, sec.CLINICAL_AND_OPS_ROLES)
     return ci.PatientStateManager.sanitize_for_export(state, is_physician_view=is_physician)
 
 @router.get("/interview/{case_id}/review")
-def get_interview_review_endpoint(case_id: str):
+def get_interview_review_endpoint(
+    case_id: str,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """Generates the full physician review package: Quick Snapshot, Detailed Case History, Contradictions, Transcripts."""
+    _authorize_case_access(case_id, authorization=authorization, x_case_token=x_case_token)
     state = db.get_case_interview_state(case_id)
     if not state:
         raise HTTPException(status_code=404, detail=f"No interview state found for case '{case_id}'.")
@@ -832,8 +1014,13 @@ def get_interview_review_endpoint(case_id: str):
     return review_package
 
 @router.post("/interview/{case_id}/finalize")
-def finalize_interview_endpoint(case_id: str):
+def finalize_interview_endpoint(
+    case_id: str,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """Finalizes the interview, updates clinical_cases summary and triage, marks ready for doctor sign-off."""
+    _authorize_case_access(case_id, authorization=authorization, x_case_token=x_case_token)
     state = db.get_case_interview_state(case_id)
     if not state:
         raise HTTPException(status_code=404, detail=f"No interview state found for case '{case_id}'.")
@@ -862,8 +1049,13 @@ def finalize_interview_endpoint(case_id: str):
     }
 
 @router.post("/interview/skip-document-request")
-def skip_document_request_endpoint(payload: InterviewSkipDocRequest):
+def skip_document_request_endpoint(
+    payload: InterviewSkipDocRequest,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """Records that patient opted to skip an optional document upload request."""
+    _authorize_case_access(payload.case_id, authorization=authorization, x_case_token=x_case_token)
     state = db.get_case_interview_state(payload.case_id)
     if not state:
         raise HTTPException(status_code=404, detail=f"Case '{payload.case_id}' state not found.")
@@ -876,12 +1068,17 @@ def skip_document_request_endpoint(payload: InterviewSkipDocRequest):
 @router.get("/{case_id}/pdf")
 @router.get("/{case_id}/generate-pdf")
 @router.post("/{case_id}/generate-pdf")
-def get_case_report_pdf_endpoint(case_id: str):
+def get_case_report_pdf_endpoint(
+    case_id: str,
+    authorization: Optional[str] = Header(None),
+    x_case_token: Optional[str] = Header(None, alias="X-Case-Token"),
+):
     """
     Generates and returns an executive, publication-grade A4 clinical case intake PDF.
     ABDM HL7 FHIR compatible, including complete history, red flags, document provenance,
     and physician verification block.
     """
+    _authorize_case_access(case_id, authorization=authorization, x_case_token=x_case_token)
     case = db.get_clinical_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail=f"Case '{case_id}' not found.")

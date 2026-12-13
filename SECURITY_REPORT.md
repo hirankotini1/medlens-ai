@@ -1,0 +1,29 @@
+# Security Audit & Remediation Report (`SECURITY_REPORT.md`)
+
+**Standard:** OWASP Top 10 (2021) & OWASP API Security Top 10 (2023)  
+**Rule:** Zero secret literals, passwords, or real keys are reproduced in this document (`[REDACTED]`).
+
+---
+
+## 1. Security Findings Inventory
+
+| ID | Severity | Category | Affected File & Line(s) | Impact | Proposed Solution | Status | Verification Method |
+|---|---|---|---|---|---|---|---|
+| **SEC-01** | **CRITICAL** | Hardcoded DB / Secret Fallbacks | `supabase_client.py:16-20`, `sms_gateway.py:145,225`, `main.py:75,97-105,751`, `operations_router.py:296`, `whatsapp_bot.py:519` | Token forgery, DB credential leakage, gateway takeover if env vars unset (or unconditionally in `sms_gateway.py`) | Remove all hardcoded fallback secrets/passwords; fail securely in `PRODUCTION` when secrets missing; generate ephemeral dev secrets cleanly in dev mode | Planned (P0) | Secret scan + unit test asserting `500`/startup error without secrets in prod + token rejection |
+| **SEC-02** | **CRITICAL** | Auth Backdoors & Predictable PINs | `supabase_client.py:62-68`, `sms_gateway.py:170-188`, `database.py:485,616,725-759` | Any staff account accepts demo password; empty `gateway_devices` auto-adopts attacker token; custom patient PINs bypassed by `PIN-<digits>` | Remove hardcoded demo password backdoors from `authenticate_staff`; disable auto-adoption; verify PBKDF2/Salted hash strictly for custom PINs | Planned (P0) | `test_security_hardening.py` testing invalid demo passwords & auto-adoption rejection |
+| **SEC-03** | **CRITICAL** | Unauthenticated PHI / Mutation Endpoints | `main.py:574,595-748`, `operations_router.py:32-1087`, `case_taking_router.py:129-960`, `voice_router.py:268-308` | Public leak of patient names, contacts, plaintext PINs, Rx, SOAP notes; arbitrary prescription creation; patient account takeover via `register` | Enforce strict JWT/HMAC RBAC on all sensitive/mutation routes; redact PII from public OPD board; hash appointment PINs | Planned (P0) | Integration suite verifying `401`/`403` without valid role tokens |
+| **SEC-04** | **CRITICAL** | Unverified Webhook (Twilio) | `main.py:2438-2486`, `whatsapp_bot.py:116` | Unauthenticated attackers spoof WhatsApp numbers and trigger outbound replies/session hijacks | Validate `X-Twilio-Signature` via `validate_twilio_signature` when `TWILIO_AUTH_TOKEN` is configured / required in prod; disable unsigned webhook in prod | Planned (P0) | Security test sending unsigned vs signed webhook payload |
+| **SEC-05** | **HIGH** | Broken RBAC & IDORs | `main.py:178-190,1983-1992,1422-1518,1538`, `operations_router.py:336` | Any staff role (`receptionist`/`staff`) can reset DB (`DELETE /api/admin/reports`); IDOR on `/api/reminders/{id}/acknowledge` & unauthenticated `/api/analyzer/analyze` overwrite | Implement granular role dependency (`require_roles([...])`), enforce ownership on reminders & analyzer, gate destructive actions to `admin`/`super_admin` | Planned (P0) | RBAC matrix pytest suite covering all 8 roles |
+| **SEC-06** | **HIGH** | Weak Hashing & Plaintext PIN Storage | `supabase_client.py:23-24`, `database.py:234,1828,1849,2616` | Unsalted SHA-256 on Supabase staff users; plaintext `access_pin` in `patient_appointments` | Hash appointment PINs (`access_pin_hash`), stop storing/returning plaintext PINs in queries, upgrade staff password verification cleanly | Planned (P0) | DB schema & query test confirming no plaintext PIN returned on `GET /api/appointments` |
+| **SEC-07** | **HIGH** | Unauthenticated File Uploads & In-Memory DoS | `main.py:1406,1546`, `case_taking_router.py:265`, `file_parser.py:15-34` | Unauthenticated upload & RAM exhaustion before size checks; extension-only check | Enforce auth on sensitive uploads, stream size guard (10MB), validate magic bytes (`%PDF-`, PNG/JPG/CSV signatures) & safe PDF limits | Planned (P0) | Malicious extension + oversized upload test returning `400`/`413` |
+| **SEC-08** | **MEDIUM** | Overly Permissive CORS + Missing Token Revocation | `main.py:290-300`, `main.py:78-113` | Credentialed cross-origin requests from arbitrary `*.vercel.app`/`*.onrender.com`; tokens lack `jti` revocation | Restrict default origins via `ALLOWED_ORIGINS`; eliminate wildcard PaaS regex with credentials; add `jti` revocation store + `/api/auth/logout` | Planned (P0) | CORS & logout revocation pytest suite |
+| **SEC-09** | **MEDIUM** | Rate Limit Bypass & Weak CSPRNG | `main.py:502,535,758,1775`, `database.py:1415` | `X-Forwarded-For` spoofing; unthrottled portal unlock & 6-digit PIN retrieval; `random.randint` PINs | Rate-limit portal-unlock, `/api/retrieve/{pin}`, `/api/symptoms/suggest`; use `secrets` CSPRNG; combine peer IP cleanly | Planned (P0) | Lockout & throttle regression tests |
+| **SEC-10** | **MEDIUM** | Prompt Injection & PII Logging | `main.py:2023,2455`, `openrouter_service.py:359-368` | Unvalidated `language` & PDF report strings injected into system/user prompts; WhatsApp body/phone logged raw | Strictly whitelist `language`, isolate untrusted report text in delimited data blocks with anti-injection framing, redact phone/messages from logs | Planned (P0/P1) | Unit test confirming adversarial PDF text & log redaction |
+
+---
+
+## 2. Credential Rotation Advisory
+
+Even though secret fallbacks are removed from source code and `.env` is excluded via `.gitignore`:
+1. Git history or prior local `.env` files previously held credentials (`OPENROUTER_API_KEY`, `SUPABASE_DB_PASSWORD`, `SMS_GATEWAY_TOKEN_SECRET`, `ADMIN_GATEWAY_TOKEN`, `JWT_SECRET_KEY`, `PATHOLOGY_SECRET_KEY`).
+2. **Action Required Before Public Hosting or Pilot:** Rotate Supabase database password, OpenRouter API key, Twilio credentials, SMS gateway secret, and regenerate fresh 256-bit `JWT_SECRET_KEY` / `PATHOLOGY_SECRET_KEY` values in Render / cloud environment variables.

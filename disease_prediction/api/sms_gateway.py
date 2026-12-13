@@ -22,8 +22,9 @@ Security:
     - Never exposes sensitive medical data via SMS
 """
 
-import os
-import re
+import hmac
+import os 
+import re 
 import secrets
 from datetime import datetime
 from typing import Optional, Dict, Any
@@ -136,23 +137,31 @@ def build_sms_text(
     return text
 
 
+def _verify_gateway_secret(token: Optional[str], valid_secrets: set) -> bool:
+    if not token or not valid_secrets:
+        return False
+    return any(hmac.compare_digest(token.strip(), s) for s in valid_secrets if s)
+
+
 # ── Gateway Auth Dependency ─────────────────────────────────────────────────────
 def require_gateway_auth(
     x_gateway_token: Optional[str] = Header(None),
     x_admin_token: Optional[str] = Header(None),
 ) -> Dict[str, Any]:
-    """Verifies the gateway token from X-Gateway-Token header or admin token from X-Admin-Token."""
-    valid_secrets = {os.getenv("SMS_GATEWAY_TOKEN_SECRET"), os.getenv("ADMIN_GATEWAY_TOKEN"), "medlens-sms-gateway-secret-2026"} - {None, ""}
+    """Verifies gateway token strictly from env secret or registered device token hash (no auto-adoption)."""
+    valid_secrets = get_valid_admin_secrets()
     
-    # 1. Master admin / pairing secret check (accepted as either X-Admin-Token or X-Gateway-Token)
-    if (x_admin_token and x_admin_token in valid_secrets) or (x_gateway_token and x_gateway_token in valid_secrets):
+    # 1. Explicit master admin / pairing secret check from environment variables
+    if _verify_gateway_secret(x_admin_token, valid_secrets) or _verify_gateway_secret(x_gateway_token, valid_secrets):
         conn = db.get_db_connection()
-        cur = conn.cursor()
-        cur.execute("SELECT * FROM gateway_devices ORDER BY last_seen_at DESC LIMIT 1")
-        row = cur.fetchone()
-        conn.close()
-        if row:
-            return dict(row)
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT * FROM gateway_devices ORDER BY last_seen_at DESC LIMIT 1")
+            row = cur.fetchone()
+            if row:
+                return dict(row)
+        finally:
+            conn.close()
         return {"device_id": "master-gateway", "device_name": "Paired Android Phone", "status": "active"}
 
     if not x_gateway_token:
@@ -161,35 +170,15 @@ def require_gateway_auth(
             detail="Gateway token required. Include X-Gateway-Token or X-Admin-Token header."
         )
 
-    # 2. Lookup registered device token
+    # 2. Strict lookup of registered device token hash (no unauthenticated auto-adoption)
     device = db.get_gateway_device_by_token(x_gateway_token)
     if device:
         db.touch_gateway_device(device["device_id"])
         return device
 
-    # 3. Resilient Fallback: If container restarted or device connected with existing token, auto-adopt
-    conn = db.get_db_connection()
-    cur = conn.cursor()
-    cur.execute("SELECT COUNT(*) as count FROM gateway_devices")
-    cnt = cur.fetchone()["count"]
-    if cnt == 0:
-        now_iso = datetime.now().isoformat()
-        token_hash = db.hash_secret(x_gateway_token)
-        cur.execute("""
-            INSERT INTO gateway_devices (device_id, device_name, auth_token_hash, status, last_seen_at, created_at, updated_at)
-            VALUES (?, ?, ?, 'active', ?, ?, ?)
-        """, ("android-phone", "samsung SM-S711B", token_hash, now_iso, now_iso, now_iso))
-        conn.commit()
-        cur.execute("SELECT * FROM gateway_devices WHERE device_id = 'android-phone'")
-        dev = dict(cur.fetchone())
-        conn.close()
-        print(f"[SMS-GW] Auto-adopted connecting gateway device: {dev['device_id']}")
-        return dev
-    conn.close()
-
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
-        detail="Invalid or expired gateway token. Please re-pair in Settings."
+        detail="Invalid or expired gateway token. Please re-pair using an authorized device registration."
     )
 
 
@@ -222,11 +211,11 @@ class TestSmsRequest(BaseModel):
 )
 def register_gateway(body: RegisterGatewayRequest):
     """Registers an Android phone as an authenticated SMS gateway."""
-    valid_secrets = {os.getenv("SMS_GATEWAY_TOKEN_SECRET"), os.getenv("ADMIN_GATEWAY_TOKEN"), "medlens-sms-gateway-secret-2026"} - {None, ""}
-    if not valid_secrets or body.admin_token not in valid_secrets:
+    valid_secrets = get_valid_admin_secrets()
+    if not _verify_gateway_secret(body.admin_token, valid_secrets):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Invalid admin registration token. Check SMS_GATEWAY_TOKEN_SECRET."
+            detail="Invalid admin registration token. Configure SMS_GATEWAY_TOKEN_SECRET / ADMIN_GATEWAY_TOKEN."
         )
     if not body.device_id or not body.device_name:
         raise HTTPException(status_code=400, detail="device_id and device_name are required.")
@@ -393,13 +382,17 @@ def report_sms_status(
 
 def get_valid_admin_secrets() -> set:
     return {
-        os.getenv("SMS_GATEWAY_TOKEN_SECRET"),
-        os.getenv("ADMIN_GATEWAY_TOKEN"),
-        "medlens-sms-gateway-secret-2026"
-    } - {None, ""}
+        s.strip()
+        for s in (
+            os.getenv("SMS_GATEWAY_TOKEN_SECRET"),
+            os.getenv("ADMIN_GATEWAY_TOKEN"),
+        )
+        if s and s.strip()
+    }
+
 
 def get_admin_secret() -> str:
-    return os.getenv("SMS_GATEWAY_TOKEN_SECRET") or os.getenv("ADMIN_GATEWAY_TOKEN") or "medlens-sms-gateway-secret-2026"
+    return (os.getenv("SMS_GATEWAY_TOKEN_SECRET") or os.getenv("ADMIN_GATEWAY_TOKEN") or "").strip()
 
 
 @router.post(
@@ -415,7 +408,7 @@ def test_sms_endpoint(
     Requires X-Admin-Token header matching admin password.
     """
     valid_secrets = get_valid_admin_secrets()
-    if not x_admin_token or x_admin_token not in valid_secrets:
+    if not _verify_gateway_secret(x_admin_token, valid_secrets):
         raise HTTPException(status_code=403, detail="Admin token required for test SMS.")
 
     phone = normalize_phone(body.phone_number)

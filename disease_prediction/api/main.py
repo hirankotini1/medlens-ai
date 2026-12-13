@@ -1,3 +1,4 @@
+import logging
 import os 
 import sys 
 import json 
@@ -19,6 +20,8 @@ from fastapi .staticfiles import StaticFiles
 from fastapi .responses import FileResponse ,JSONResponse ,StreamingResponse ,Response 
 from pydantic import BaseModel ,Field 
 
+logger = logging.getLogger("avenqra.api") 
+
 
 
 
@@ -36,33 +39,51 @@ try :
     from disease_prediction .training import train_malaria 
     from disease_prediction .training .train_malaria import MalariaFeatureExtractor 
     from disease_prediction .api import database as db 
+    from disease_prediction .api import security as sec
     from disease_prediction .api import analyzer_service 
     from disease_prediction .api .operations_router import router as operations_router 
     from disease_prediction .api .case_taking_router import router as case_taking_router
     from disease_prediction .api .sms_gateway import router as sms_gateway_router
     from disease_prediction .api .sms_gateway import normalize_phone ,build_sms_text
     from disease_prediction .api .voice_router import router as voice_router
+    from disease_prediction .api .verification_router import router as verification_router
+    from disease_prediction .api .consent_router import router as consent_router
+    from disease_prediction .hospital_operations .digital_twin import router as digital_twin_router
+    from disease_prediction .api .clinical_safety import router as clinical_safety_router
+    from disease_prediction .api .fhir_router import router as fhir_router
 except ImportError :
     try :
         import train_malaria 
         from train_malaria import MalariaFeatureExtractor 
         import database as db 
+        import security as sec
         import analyzer_service 
         from operations_router import router as operations_router 
         from case_taking_router import router as case_taking_router
         from sms_gateway import router as sms_gateway_router
         from sms_gateway import normalize_phone ,build_sms_text
         from voice_router import router as voice_router
+        from verification_router import router as verification_router
+        from consent_router import router as consent_router
+        from hospital_operations.digital_twin import router as digital_twin_router
+        from clinical_safety import router as clinical_safety_router
+        from fhir_router import router as fhir_router
     except ImportError :
         from training import train_malaria 
         from training .train_malaria import MalariaFeatureExtractor 
         from api import database as db 
+        from api import security as sec
         from api import analyzer_service 
         from api .operations_router import router as operations_router 
         from api .case_taking_router import router as case_taking_router
         from api .sms_gateway import router as sms_gateway_router
         from api .sms_gateway import normalize_phone ,build_sms_text
         from api .voice_router import router as voice_router
+        from api .verification_router import router as verification_router
+        from api .consent_router import router as consent_router
+        from hospital_operations .digital_twin import router as digital_twin_router
+        from api .clinical_safety import router as clinical_safety_router
+        from api .fhir_router import router as fhir_router
 
 
 
@@ -72,130 +93,25 @@ sys .modules ['train_malaria']=train_malaria
 
 
 
-JWT_SECRET_KEY =os .environ .get ("PATHOLOGY_SECRET_KEY","nexus_pathology_secure_production_key_2026")
-TOKEN_EXPIRY_SECONDS =86400 
-
-def generate_signed_token (payload :Dict [str ,Any ])->str :
-    payload ['exp']=int (time .time ())+TOKEN_EXPIRY_SECONDS 
-    payload_json =json .dumps (payload ,sort_keys =True )
-    signature =hmac .new (JWT_SECRET_KEY .encode ('utf-8'),payload_json .encode ('utf-8'),hashlib .sha256 ).hexdigest ()
-
-    return f"{payload_json .encode ('utf-8').hex ()}.{signature }"
-
-def verify_and_decode_token (token :str )->Optional [Dict [str ,Any ]]:
-    try :
-        if not token or '.'not in token :
-            return None 
-        parts =token .split ('.')
-        if len (parts )!=2 :
-            return None 
-        payload_hex ,signature =parts 
-        payload_json =bytes .fromhex (payload_hex ).decode ('utf-8')
-        
-        # Verify against pathology secret key or operations secret key (unified auth)
-        valid = False
-        for secret_key in [
-            JWT_SECRET_KEY,
-            os.getenv("JWT_SECRET_KEY", "medlens-super-secret-key-vizag-medicover-2026-prod"),
-            os.getenv("PATHOLOGY_SECRET_KEY", "nexus_pathology_secure_production_key_2026")
-        ]:
-            expected_sig = hmac.new(secret_key.encode('utf-8'), payload_json.encode('utf-8'), hashlib.sha256).hexdigest()
-            if secrets.compare_digest(signature, expected_sig):
-                valid = True
-                break
-        if not valid:
-            return None
-        payload =json .loads (payload_json )
-        if payload .get ('exp',0 )<int (time .time ()):
-            return None 
-        return payload 
-    except Exception :
-        return None 
-
-
-def get_auth_context (authorization :Optional [str ]=Header (None ))->Optional [Dict [str ,Any ]]:
-    if not authorization :
-        return None 
-    token =authorization .replace ("Bearer ","").strip ()
-    return verify_and_decode_token (token )
-
-ALLOWED_STAFF_ROLES = {
-    'admin', 'administrator', 'lab_staff', 'lab technician', 'doctor', 
-    'operations_manager', 'operations manager', 'ward_manager', 'receptionist', 'staff'
-}
-
-class LoginRateLimiter:
-    """
-    Sliding-window brute-force defense and lockout manager.
-    Tracks failed attempts by client IP and account identifier.
-    Limits to 5 failed attempts per 60s window; triggers a 60s lockout with HTTP 429 and Retry-After.
-    """
-    def __init__(self, max_attempts: int = 5, window_seconds: float = 60.0, lockout_seconds: float = 60.0):
-        self.max_attempts = max_attempts
-        self.window_seconds = window_seconds
-        self.lockout_seconds = lockout_seconds
-        self._lock = threading.Lock()
-        self._attempts: Dict[str, List[float]] = defaultdict(list)
-        self._lockouts: Dict[str, float] = {}
-
-    def _clean_old(self, key: str, now: float):
-        self._attempts[key] = [t for t in self._attempts[key] if now - t < self.window_seconds]
-
-    def check_lockout(self, key: str) -> Optional[int]:
-        now = time.time()
-        with self._lock:
-            if key in self._lockouts:
-                remaining = self._lockouts[key] - now
-                if remaining > 0:
-                    return int(remaining) + 1
-                else:
-                    del self._lockouts[key]
-        return None
-
-    def record_failure(self, key: str) -> Tuple[bool, int]:
-        now = time.time()
-        with self._lock:
-            self._clean_old(key, now)
-            self._attempts[key].append(now)
-            if len(self._attempts[key]) >= self.max_attempts:
-                self._lockouts[key] = now + self.lockout_seconds
-                self._attempts[key].clear()
-                return True, int(self.lockout_seconds)
-            return False, 0
-
-    def record_success(self, key: str):
-        with self._lock:
-            self._attempts.pop(key, None)
-            self._lockouts.pop(key, None)
-
-    def clear(self):
-        with self._lock:
-            self._attempts.clear()
-            self._lockouts.clear()
+TOKEN_EXPIRY_SECONDS = sec.TOKEN_EXPIRY_SECONDS
+generate_signed_token = sec.generate_signed_token
+verify_and_decode_token = sec.verify_and_decode_token
+get_auth_context = sec.get_auth_context
+require_authenticated_user = sec.require_authenticated_user
+LoginRateLimiter = sec.LoginRateLimiter
+ALLOWED_STAFF_ROLES = sec.CLINICAL_AND_OPS_ROLES
 
 login_limiter = LoginRateLimiter(max_attempts=5, window_seconds=60.0, lockout_seconds=60.0)
+portal_gate_limiter = LoginRateLimiter(max_attempts=5, window_seconds=60.0, lockout_seconds=120.0)
+pin_retrieve_limiter = LoginRateLimiter(max_attempts=5, window_seconds=60.0, lockout_seconds=120.0)
+symptoms_limiter = LoginRateLimiter(max_attempts=20, window_seconds=60.0, lockout_seconds=60.0)
 
-def require_admin (auth :Optional [Dict [str ,Any ]]=Depends (get_auth_context ))->Dict [str ,Any ]:
-    if not auth:
-        raise HTTPException (
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication token required. Please log in with clinical staff or admin credentials."
-        )
-    role = str(auth.get('role', '')).strip().lower()
-    if role in ALLOWED_STAFF_ROLES or auth.get('sub') == 'admin':
-        return auth
-    raise HTTPException (
-        status_code =status .HTTP_403_FORBIDDEN ,
-        detail =f"Access denied: Clinical staff or Admin credentials required (current role: '{auth.get('role')}')."
-    ) 
+require_admin = sec.require_roles(sec.CLINICAL_AND_OPS_ROLES)
+require_staff = sec.require_roles(sec.CLINICAL_AND_OPS_ROLES)
+require_destructive_admin = sec.require_roles(sec.DESTRUCTIVE_ADMIN_ROLES)
+require_doctor_or_admin = sec.require_roles(sec.CLINICAL_VERIFIER_ROLES)
 
-def require_authenticated_user (auth :Optional [Dict [str ,Any ]]=Depends (get_auth_context ))->Dict [str ,Any ]:
-    if not auth :
-        raise HTTPException (
-        status_code =status .HTTP_401_UNAUTHORIZED ,
-        detail ="Authentication token required. Please log in."
-        )
-    return auth 
+sec.validate_production_secrets() 
 
 
 
@@ -276,32 +192,65 @@ async def security_headers_and_path_defense(request: Request, call_next):
     if ".." in req_path or "%2e%2e" in req_path.lower():
         return JSONResponse(status_code=400, content={"detail": "Access denied: Malformed path traversal attempt."})
     
+
+    req_id = request.headers.get("x-request-id") or secrets.token_hex(8)
     response = await call_next(request)
     
     # Enterprise Clinical Grade Security Headers (HIPAA / OWASP / DPDP Act 2023)
+
+    # Enterprise Clinical Grade Security Headers (OWASP / DPDP Act 2023)
+    response.headers["X-Request-ID"] = req_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=(), payment=()"
     response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self' https:; "
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' data: https://fonts.gstatic.com; "
+        "img-src 'self' data: blob: https:; "
+        "connect-src 'self' http://127.0.0.1:* http://localhost:* https:;"
+    )
+    if req_path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store, private"
     return response
 
+_default_allowed_origins = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+    "http://127.0.0.1:8001",
+    "http://localhost:8001",
+    "http://127.0.0.1:8002",
+    "http://localhost:8002",
+    "https://medlens-ai-v3ru.onrender.com",
+    "https://avenqra-patient.onrender.com",
+    "https://avenqra-hospital.onrender.com",
+]
 _extra_origins = [
     o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()
 ]
-app .add_middleware (
-CORSMiddleware ,
-allow_origins =_extra_origins ,
-allow_origin_regex =r"^https?://(localhost|127\.0\.0\.1|.*\.onrender\.com|.*\.vercel\.app|.*\.netlify\.app)(:\d+)?$",
-allow_credentials =True ,
-allow_methods =["*"],
-allow_headers =["*"],
+_allowed_origins = list(dict.fromkeys(_default_allowed_origins + _extra_origins))
+_dev_origin_regex = None if sec.is_production_env() else r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins,
+    allow_origin_regex=_dev_origin_regex,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With", "X-Gateway-Token", "X-Admin-Token", "X-Hospital-Gate-Token", "X-Case-Token", "X-Request-ID"],
 )
 
 app .include_router (operations_router )
 app .include_router (case_taking_router )
 app .include_router (sms_gateway_router )
+app .include_router (verification_router )
+app .include_router (consent_router )
+app .include_router (digital_twin_router )
+app .include_router (clinical_safety_router )
+app .include_router (fhir_router )
 
 # ── Multilingual Voice Case-Taking Router (SIH PS 26047) ─────────────────────
 try:
@@ -474,6 +423,25 @@ class PredictionResponse (BaseModel ):
     uncertainty_range :Optional [List [float ]]=None 
     calibration_note :Optional [str ]=None 
     clinical_warnings :Optional [List [str ]]=None 
+    screening_result :Optional [str ]=None 
+    raw_model_probability :Optional [float ]=None 
+    calibration_status :Optional [str ]=None 
+    clinical_certainty :Optional [str ]=None 
+    abstention_triggered :Optional [bool ]=False 
+    abstention_reasons :Optional [List [str ]]=None 
+    feature_attributions :Optional [List [Dict [str ,Any ]]]=None 
+    supporting_findings :Optional [List [str ]]=None 
+    contradictory_findings :Optional [List [str ]]=None 
+    missing_information :Optional [List [str ]]=None 
+    model_limitations :Optional [List [str ]]=None 
+    suggested_clinician_review :Optional [str ]=None 
+
+
+@app.get("/api/models/registry", tags=["ML Decision Support"])
+def get_ml_model_registry():
+    """Returns versioned clinical AI model registry, metrics, and known limitations."""
+    from disease_prediction.api import ml_bridge
+    return ml_bridge.get_model_registry()
 
 
 
@@ -500,6 +468,7 @@ def health_check():
 @app .post ("/api/auth/login",tags =["Auth"])
 def admin_login (req :LoginRequest ,request :Request ):
     client_ip =request .headers .get ("x-forwarded-for","").split (",")[0 ].strip ()or (request .client .host if request .client else "unknown")
+    client_ip =sec.get_client_ip(request)
     ip_key =f"ip:{client_ip }"
     user_key =f"admin:{req .username .strip ().lower ()}"
 
@@ -528,11 +497,13 @@ def admin_login (req :LoginRequest ,request :Request ):
     login_limiter .record_success (ip_key )
     login_limiter .record_success (user_key )
     token =generate_signed_token ({"sub":user ['username'],"role":user ['role']})
+    token =generate_signed_token ({"sub":user ['username'],"role":user ['role'],"canonical_role":sec.normalize_role(user['role'])})
     return {"status":"success","token":token ,"user":user }
 
 @app .post ("/api/patient/login",tags =["Auth"])
 def patient_login (req :PatientLoginRequest ,request :Request ):
     client_ip =request .headers .get ("x-forwarded-for","").split (",")[0 ].strip ()or (request .client .host if request .client else "unknown")
+    client_ip =sec.get_client_ip(request)
     ip_key =f"ip:{client_ip }"
     pat_key =f"patient:{req .patient_id .strip ().upper ()}"
 
@@ -561,7 +532,20 @@ def patient_login (req :PatientLoginRequest ,request :Request ):
     login_limiter .record_success (ip_key )
     login_limiter .record_success (pat_key )
     token =generate_signed_token ({"sub":patient ['patient_id'],"role":"patient","patient_id":patient ['patient_id']})
+    token =generate_signed_token ({"sub":patient ['patient_id'],"role":"patient","canonical_role":"patient","patient_id":patient ['patient_id']})
     return {"status":"success","token":token ,"patient":patient }
+
+
+@app.post("/api/auth/logout", tags=["Auth"])
+def logout_session(authorization: Optional[str] = Header(None)):
+    """Revokes the caller's active bearer token immediately across all endpoints."""
+    tok = sec._extract_bearer(authorization)
+    if not tok:
+        raise HTTPException(status_code=401, detail="Bearer token required to log out.")
+    revoked = sec.revoke_token(tok)
+    if not revoked:
+        raise HTTPException(status_code=401, detail="Invalid or already expired token.")
+    return {"status": "logged_out", "message": "Session token has been revoked."}
 
 
 
@@ -572,14 +556,13 @@ def list_patients (auth :Dict [str ,Any ]=Depends (require_admin )):
     return db .get_all_patients ()
 
 @app .get ("/api/patients/public",tags =["Pathology Management"])
-def list_public_patients ():
-    """Public safe patient list for the portal directory selector."""
+def list_public_patients (auth :Dict [str ,Any ]=Depends (require_admin )):
+    """Authenticated clinical staff patient directory selector (redacted PINs/PII)."""
     return db .get_public_patients ()
 
 @app .get ("/api/patients/{patient_id}",tags =["Pathology Management"])
 def get_patient (patient_id :str ,auth :Dict [str ,Any ]=Depends (require_authenticated_user )):
-    if auth .get ("role")!="admin"and auth .get ("patient_id")!=patient_id :
-        raise HTTPException (status_code =status .HTTP_403_FORBIDDEN ,detail ="Access denied: You can only access your own patient profile.")
+    sec.assert_patient_or_staff_access(patient_id, auth)
     p =db .get_patient_by_id (patient_id )
     if not p :
         raise HTTPException (status_code =404 ,detail ="Patient not found.")
@@ -623,16 +606,28 @@ def register_appointment (req :AppointmentRegisterRequest ):
         raise HTTPException (status_code =500 ,detail =f"Failed to register appointment: {str (e )}")
 
 @app .get ("/api/appointments",tags =["Patient Registration & Appointments"])
-def get_all_appointments (patient_id :Optional [str ]=None ,limit :int =50 ):
-    """Lists registered outpatient appointments."""
-    return db .list_patient_appointments (patient_id =patient_id ,limit =limit )
+def get_all_appointments (
+    patient_id :Optional [str ]=None ,
+    limit :int =50 ,
+    auth :Dict [str ,Any ]=Depends (require_authenticated_user ),
+):
+    """Lists outpatient appointments with strict RBAC and patient ownership isolation."""
+    if not sec.is_staff_auth(auth):
+        auth_pid = str(auth.get("patient_id") or "")
+        if not auth_pid:
+            raise HTTPException(status_code=403, detail="Patient identifier missing in token.")
+        if patient_id and patient_id.strip().upper() != auth_pid.upper():
+            raise HTTPException(status_code=403, detail="Access denied: Cannot read another patient's appointments.")
+        patient_id = auth_pid
+    return db .list_patient_appointments (patient_id =patient_id ,limit =min(max(limit, 1), 200) )
 
 @app .get ("/api/appointments/{appointment_id}",tags =["Patient Registration & Appointments"])
-def get_single_appointment (appointment_id :str ):
-    """Retrieves single appointment details."""
+def get_single_appointment (appointment_id :str ,auth :Dict [str ,Any ]=Depends (require_authenticated_user )):
+    """Retrieves single appointment details with ownership enforcement."""
     apt =db .get_patient_appointment (appointment_id )
     if not apt :
         raise HTTPException (status_code =404 ,detail ="Appointment not found.")
+    sec.assert_patient_or_staff_access(apt["patient_id"], auth)
     return apt
 
 
@@ -689,8 +684,12 @@ class TeleconsultSaveRequest(BaseModel):
 
 
 @app.patch("/api/appointments/{appointment_id}/status", tags=["Patient Registration & Appointments"])
-def patch_appointment_status(appointment_id: str, req: AppointmentStatusUpdateRequest):
-    """Updates an appointment checkup status (Confirmed / In Consultation / Completed) and syncs live OPD queue."""
+def patch_appointment_status(
+    appointment_id: str,
+    req: AppointmentStatusUpdateRequest,
+    auth: Dict[str, Any] = Depends(require_admin),
+):
+    """Updates an appointment checkup status (staff/doctor authorized only) and syncs live OPD queue."""
     updated = db.update_appointment_status(appointment_id, req.status, req.doctor_notes)
     if not updated:
         raise HTTPException(status_code=404, detail="Appointment not found.")
@@ -698,20 +697,31 @@ def patch_appointment_status(appointment_id: str, req: AppointmentStatusUpdateRe
 
 
 @app.get("/api/opd/queue", tags=["OPD Waiting Tracker"])
-def get_live_opd_queue_endpoint(patient_id: Optional[str] = None):
-    """Returns real-time OPD waiting queue, room serving tokens, completed checkups, and optional patient position."""
-    return db.get_live_opd_queue(patient_id=patient_id)
+def get_live_opd_queue_endpoint(
+    patient_id: Optional[str] = None,
+    auth: Optional[Dict[str, Any]] = Depends(get_auth_context),
+):
+    """
+    Privacy-safe live OPD queue:
+    - Clinical/ops staff see full queue details.
+    - Authenticated patients see anonymized tokens for others and full status for their own record.
+    - Unauthenticated callers (e.g. lobby signage TV) see strictly anonymized token numbers only.
+    """
+    if sec.is_staff_auth(auth):
+        return db.get_live_opd_queue(patient_id=patient_id, public_safe=False)
+    viewer_pid = auth.get("patient_id") if (auth and sec.normalize_role(auth.get("role")) == "patient") else None
+    return db.get_live_opd_queue(patient_id=viewer_pid, public_safe=True, viewer_patient_id=viewer_pid)
 
 
 @app.post("/api/opd/call-next", tags=["OPD Waiting Tracker"])
-def post_opd_call_next(req: OpdCallNextRequest):
-    """Completes current patient in room and calls next waiting token from database."""
+def post_opd_call_next(req: OpdCallNextRequest, auth: Dict[str, Any] = Depends(require_admin)):
+    """Completes current patient in room and calls next waiting token (staff authorized)."""
     return db.call_next_opd_patient(req.room_number)
 
 
 @app.post("/api/opd/walk-in", tags=["OPD Waiting Tracker"])
-def post_opd_walkin(req: OpdWalkInRequest):
-    """Issues a real walk-in OPD appointment and token persisted in SQLite."""
+def post_opd_walkin(req: OpdWalkInRequest, auth: Dict[str, Any] = Depends(require_admin)):
+    """Issues a real walk-in OPD appointment and token persisted in SQLite (staff authorized)."""
     return db.issue_walkin_opd_token(
         patient_name=req.patient_name,
         room_number=req.room_number,
@@ -723,32 +733,57 @@ def post_opd_walkin(req: OpdWalkInRequest):
 
 
 @app.get("/api/prescriptions", tags=["Digital Prescriptions"])
-def get_prescriptions(patient_id: Optional[str] = None, limit: int = 50):
-    """Lists saved digital prescriptions from database (newest first)."""
-    return db.list_patient_prescriptions(patient_id=patient_id, limit=limit)
+def get_prescriptions(
+    patient_id: Optional[str] = None,
+    limit: int = 50,
+    auth: Dict[str, Any] = Depends(require_authenticated_user),
+):
+    """Lists saved digital prescriptions (clinical staff or own patient records only)."""
+    if not sec.is_staff_auth(auth):
+        auth_pid = str(auth.get("patient_id") or "")
+        if not auth_pid:
+            raise HTTPException(status_code=403, detail="Patient identifier missing in token.")
+        if patient_id and patient_id.strip().upper() != auth_pid.upper():
+            raise HTTPException(status_code=403, detail="Access denied: Cannot read another patient's prescriptions.")
+        patient_id = auth_pid
+    return db.list_patient_prescriptions(patient_id=patient_id, limit=min(max(limit, 1), 200))
 
 
 @app.post("/api/prescriptions", tags=["Digital Prescriptions"])
-def create_prescription(req: PrescriptionCreateRequest):
-    """Saves an official digital prescription and optionally completes the patient's OPD checkup."""
+def create_prescription(
+    req: PrescriptionCreateRequest,
+    auth: Dict[str, Any] = Depends(require_doctor_or_admin),
+):
+    """Saves a clinician-signed digital prescription (Doctor / Hospital Admin only)."""
     rx = db.create_patient_prescription(req.model_dump())
     return {"status": "success", "prescription": rx, "queue": db.get_live_opd_queue()}
 
 
 @app.get("/api/teleconsult/sessions", tags=["Virtual Teleconsultation"])
-def get_teleconsult_sessions(patient_id: Optional[str] = None, limit: int = 25):
-    """Lists saved telehealth consultation transcripts, vitals, and SOAP notes."""
-    return db.list_teleconsult_sessions(patient_id=patient_id, limit=limit)
+def get_teleconsult_sessions(
+    patient_id: Optional[str] = None,
+    limit: int = 25,
+    auth: Dict[str, Any] = Depends(require_authenticated_user),
+):
+    """Lists saved telehealth consultation transcripts/SOAP notes with patient ownership isolation."""
+    if not sec.is_staff_auth(auth):
+        auth_pid = str(auth.get("patient_id") or "")
+        if not auth_pid:
+            raise HTTPException(status_code=403, detail="Patient identifier missing in token.")
+        if patient_id and patient_id.strip().upper() != auth_pid.upper():
+            raise HTTPException(status_code=403, detail="Access denied: Cannot read another patient's consultations.")
+        patient_id = auth_pid
+    return db.list_teleconsult_sessions(patient_id=patient_id, limit=min(max(limit, 1), 100))
 
 
 @app.post("/api/teleconsult/sessions", tags=["Virtual Teleconsultation"])
-def post_teleconsult_session(req: TeleconsultSaveRequest):
-    """Saves live telehealth consultation transcript, vitals, and SOAP notes (optionally completing checkup)."""
+def post_teleconsult_session(
+    req: TeleconsultSaveRequest,
+    auth: Dict[str, Any] = Depends(require_doctor_or_admin),
+):
+    """Saves live telehealth consultation transcript, vitals, and SOAP notes (Doctor / Admin only)."""
     sess = db.save_teleconsult_session(req.model_dump())
     return {"status": "success", "session": sess, "queue": db.get_live_opd_queue()}
-
-
-HOSPITAL_PORTAL_PASSWORD = os.environ.get("HOSPITAL_PORTAL_PASSWORD", "Hospital@2026")
 
 
 class HospitalPortalUnlockRequest(BaseModel):
@@ -756,19 +791,38 @@ class HospitalPortalUnlockRequest(BaseModel):
 
 
 @app.post("/api/hospital/portal-unlock", tags=["Hospital Portal Security"])
-def unlock_hospital_portal(req: HospitalPortalUnlockRequest, response: Response):
-    """Password-only authentication gate protecting the Doctor & Hospital Staff Portal."""
-    entered = (req.password or "").strip()
-    if not entered or not hmac.compare_digest(entered, HOSPITAL_PORTAL_PASSWORD):
+def unlock_hospital_portal(req: HospitalPortalUnlockRequest, request: Request, response: Response):
+    """Rate-limited password gate protecting access to the Doctor & Hospital Staff portal shell."""
+    client_ip = sec.get_client_ip(request)
+    gate_key = f"portal:{client_ip}"
+    retry_after = portal_gate_limiter.check_lockout(gate_key)
+    if retry_after:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed portal unlock attempts. Wait {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    if not sec.verify_hospital_portal_password(req.password):
+        is_locked, lock_time = portal_gate_limiter.record_failure(gate_key)
+        if is_locked:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many failed portal unlock attempts. Wait {lock_time} seconds.",
+                headers={"Retry-After": str(lock_time)},
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect hospital access password. Authorized hospital personnel only."
         )
+
+    portal_gate_limiter.record_success(gate_key)
     token = generate_signed_token({"role": "hospital_gate", "scope": "hospital_portal"})
     response.set_cookie(
         key="avenqra_hosp_gate",
         value=token,
         httponly=True,
+        secure=sec.is_production_env(),
         samesite="lax",
         max_age=TOKEN_EXPIRY_SECONDS
     )
@@ -856,17 +910,18 @@ def get_report_predictions (report_id :str ,auth :Dict [str ,Any ]=Depends (requ
     report =db .get_report_by_id (report_id )
     if not report :
         raise HTTPException (status_code =404 ,detail ="Report not found.")
-    if auth .get ('role')!='admin'and report ['patient_id']!=auth .get ('patient_id'):
-        raise HTTPException (status_code =status .HTTP_403_FORBIDDEN ,detail ="Access denied: Unauthorized access to prediction history.")
+    sec.assert_patient_or_staff_access(report['patient_id'], auth)
     return db .get_predictions_by_report (report_id )
 
 @app .post ("/api/admin/reset-demo-data",tags =["Pathology Management"])
-def reset_demo_database (auth :Dict [str ,Any ]=Depends (require_admin )):
+def reset_demo_database (auth :Dict [str ,Any ]=Depends (require_destructive_admin )):
+    if sec.is_production_env():
+        raise HTTPException(status_code=403, detail="Demo database reset is disabled in production.")
     db .reset_to_clean_seed ()
     return {"message":"Database reset to 4 canonical demo patients and 4 canonical reports successfully."}
 
 @app .delete ("/api/admin/reports",tags =["Pathology Management"])
-def remove_all_reports (auth :Dict [str ,Any ]=Depends (require_admin )):
+def remove_all_reports (auth :Dict [str ,Any ]=Depends (require_destructive_admin )):
     cnt =db .delete_all_reports ()
     return {"message":f"All {cnt } reports deleted successfully."}
 
@@ -878,72 +933,27 @@ def remove_all_reports (auth :Dict [str ,Any ]=Depends (require_admin )):
 
 @app .post ("/api/reports/{report_id}/analyze-ml",tags =["ML Decision Support"])
 def analyze_report_with_ml (report_id :str ,auth :Dict [str ,Any ]=Depends (require_authenticated_user )):
+    """
+    Executes report-linked ML screening without silent missing-value fabrication.
+    Enforces strict parameter/unit extraction, model abstention checks, and feature attributions.
+    """
     report =db .get_report_by_id (report_id )
     if not report :
         raise HTTPException (status_code =404 ,detail ="Report not found.")
 
-    if auth .get ('role')!='admin'and report ['patient_id']!=auth .get ('patient_id'):
-        raise HTTPException (status_code =status .HTTP_403_FORBIDDEN ,detail ="Access denied: Cannot trigger analysis on another patient's report.")
+    sec.assert_patient_or_staff_access(report['patient_id'], auth)
 
-    category =report ['test_category'].lower ()
-    raw_data =report ['report_data']
+    from disease_prediction.api import feature_mapper, ml_bridge
 
-    def extract_val (d ,key ,default =None ):
-        if not isinstance (d ,dict ):
-            return default 
-
-        if key in d :
-            v =d [key ]
-            return v .get ('value',v )if isinstance (v ,dict )else v 
-
-
-        clean =lambda s :str (s ).lower ().strip ().replace ('_','').replace (' ','').replace ('/','').replace ('-','')
-        d_clean ={clean (k ):v for k ,v in d .items ()}
-        key_clean =clean (key )
-        if key_clean in d_clean :
-            v =d_clean [key_clean ]
-            return v .get ('value',v )if isinstance (v ,dict )else v 
-
-
-        alias_map ={
-        'PLT /mm3':['plt','plt_mm3','platelet_count','platelets','platelet','plateletcount'],
-        'HGB':['hgb','hemoglobin','hemoglobin_g_dl','hb'],
-        'RBC':['rbc','rbc_count','redbloodcells','rbccount'],
-        'PCV':['pcv','hematocrit','packedcellvolume'],
-        'MCV':['mcv'],
-        'MCH':['mch'],
-        'MCHC':['mchc'],
-        'RDW':['rdw','redcelldistributionwidth'],
-        'TLC':['tlc','wbc','wbc_count','wbccount','totalleukocytecount'],
-        'Age':['age','patient_age'],
-        'Sex':['sex','gender','patient_gender'],
-        'age':['Age','patient_age'],
-        'gender':['Gender','Sex','sex','patient_gender'],
-        'hemoglobin_g_dl':['HGB','hgb','hemoglobin','hb'],
-        'wbc_count':['TLC','tlc','wbc','WBC','wbccount'],
-        'platelet_count':['PLT /mm3','PLT_mm3','PLT','platelets','platelet'],
-        'total_protiens':['total_proteins','totalprotein','total_protein','proteins','protein'],
-        'alkaline_phosphotase':['alkaline_phosphatase','alp','ALP','alkalinephosphatase'],
-        'alamine_aminotransferase':['alanine_aminotransferase','alt','ALT','sgpt','SGPT','alanineaminotransferase'],
-        'aspartate_aminotransferase':['aspartate_aminotransferase','ast','AST','sgot','SGOT','aspartateaminotransferase'],
-        'albumin_and_globulin_ratio':['ag_ratio','AG_ratio','ag_ratio_score','agratio','a/gratio'],
-        'total_bilirubin':['total_bilirubin','totalbilirubin','bilirubintotal'],
-        'direct_bilirubin':['direct_bilirubin','directbilirubin','conjugatedbilirubin'],
-        'albumin':['albumin','serumalbumin'],
-        'TSH':['tsh','thyroidstimulatinghormone'],
-        'T3':['t3','triiodothyronine'],
-        'T4':['t4','thyroxine']
-        }
-        for alt in alias_map .get (key ,[]):
-            alt_clean =clean (alt )
-            if alt_clean in d_clean :
-                v =d_clean [alt_clean ]
-                return v .get ('value',v )if isinstance (v ,dict )else v 
-        return default 
-
+    raw_data =report ['report_data']if isinstance (report .get ('report_data'),dict )else {}
+    params_list ,extracted_meta =feature_mapper .report_dict_to_parameters (raw_data )
+    if not extracted_meta .get ("age")and report .get ("patient_age"):
+        extracted_meta ["age"]=report .get ("patient_age")
+    if not extracted_meta .get ("gender")and report .get ("patient_gender"):
+        extracted_meta ["gender"]=report .get ("patient_gender")
 
     category_raw =report .get ('test_category','').lower ().strip ()
-
+    param_keys_upper ={str (p .get ("canonical_key","")).upper ()for p in params_list }
 
     matched_type =None 
     if 'anemia'in category_raw or 'cbc'in category_raw or 'blood count'in category_raw :
@@ -954,196 +964,101 @@ def analyze_report_with_ml (report_id :str ,auth :Dict [str ,Any ]=Depends (requ
         matched_type ='liver'
     elif 'thyroid'in category_raw :
         matched_type ='thyroid'
-    else :
-
-        if any (extract_val (raw_data ,k )is not None for k in ['TSH','T4','T3']):
-            matched_type ='thyroid'
-        elif any (extract_val (raw_data ,k )is not None for k in ['total_bilirubin','alkaline_phosphotase','alamine_aminotransferase']):
-            matched_type ='liver'
-        elif any (extract_val (raw_data ,k )is not None for k in ['differential_count','platelet_distribution_width']):
-            matched_type ='dengue'
-        elif any (extract_val (raw_data ,k )is not None for k in ['HGB','PCV','MCV','RBC']):
-            matched_type ='anemia'
-
-    if matched_type =='anemia':
-        age_val =float (extract_val (raw_data ,'Age',report .get ('patient_age',30 )))
-        sex_raw =str (extract_val (raw_data ,'Sex',report .get ('patient_gender','Female'))).capitalize ()
-        sex_val ='Female'if 'f'in sex_raw .lower ()else 'Male'
-
-        hgb =float (extract_val (raw_data ,'HGB',13.5 ))
-        rbc =float (extract_val (raw_data ,'RBC',4.5 ))
-        pcv =float (extract_val (raw_data ,'PCV',round (hgb *3.0 ,1 )))
-        mcv =float (extract_val (raw_data ,'MCV',round ((pcv *10.0 )/rbc ,1 )if rbc >0 else 88.0 ))
-        mch =float (extract_val (raw_data ,'MCH',round ((hgb *10.0 )/rbc ,1 )if rbc >0 else 29.0 ))
-        mchc =float (extract_val (raw_data ,'MCHC',round ((hgb *100.0 )/pcv ,1 )if pcv >0 else 33.0 ))
-        rdw =float (extract_val (raw_data ,'RDW',13.5 ))
-        tlc =float (extract_val (raw_data ,'TLC',7.0 ))
-        if tlc >100 :
-            tlc =tlc /1000.0 
-        plt =float (extract_val (raw_data ,'PLT /mm3',250.0 ))
-        if plt >2000 :
-            plt =plt /1000.0 
-
-        input_dict ={
-        'Age':[age_val ],
-        'Sex':[sex_val ],
-        'HGB':[hgb ],
-        'RBC':[rbc ],
-        'PCV':[pcv ],
-        'MCV':[mcv ],
-        'MCH':[mch ],
-        'MCHC':[mchc ],
-        'RDW':[rdw ],
-        'TLC':[tlc ],
-        'PLT /mm3':[plt ]
-        }
-
-        model_pkg =get_model ('anemia')
-        df_in =pd .DataFrame (input_dict )
-        pred_code =int (model_pkg ['pipeline'].predict (df_in )[0 ])
-        label =model_pkg ['target_mapping'][pred_code ]
-        confidence =float (np .max (model_pkg ['pipeline'].predict_proba (df_in )[0 ]))if hasattr (model_pkg ['pipeline'],"predict_proba")else 1.0 
-        risk_level ="High"if pred_code ==1 else "Low"
-        disease_name ="Anemia"
-        model_name =model_pkg ['model_name']
-        model_ver ="anemia_pipeline.joblib"
-
-    elif matched_type =='dengue':
-        hgb_raw =extract_val (raw_data ,'hemoglobin_g_dl',extract_val (raw_data ,'HGB'))
-        if hgb_raw is None :
-            raise HTTPException (status_code =422 ,detail ="Missing required feature: hemoglobin_g_dl")
-
-        age_val =float (extract_val (raw_data ,'age',report .get ('patient_age',25 )))
-        gender_raw =str (extract_val (raw_data ,'gender',report .get ('patient_gender','Male'))).capitalize ()
-        gender_val ='Female'if 'f'in gender_raw .lower ()else 'Male'
-        hgb_val =float (hgb_raw )
-        diff_val =int (extract_val (raw_data ,'differential_count',1 ))
-        rbc_val =int (extract_val (raw_data ,'rbc_count',1 ))
-
-        wbc =float (extract_val (raw_data ,'wbc_count',extract_val (raw_data ,'TLC',6000 )))
-        if wbc <100 :
-            wbc =wbc *1000.0 
-
-        plt =float (extract_val (raw_data ,'platelet_count',extract_val (raw_data ,'PLT /mm3',150000 )))
-        if plt <2000 :
-            plt =plt *1000.0 
-
-        input_dict ={
-        'age':[age_val ],
-        'gender':[gender_val ],
-        'hemoglobin_g_dl':[hgb_val ],
-        'wbc_count':[wbc ],
-        'differential_count':[diff_val ],
-        'rbc_count':[rbc_val ],
-        'platelet_count':[plt ],
-        'platelet_distribution_width':[float (extract_val (raw_data ,'platelet_distribution_width',15.0 ))]
-        }
-        model_pkg =get_model ('dengue')
-        df_in =pd .DataFrame (input_dict )
-        pred_code =int (model_pkg ['pipeline'].predict (df_in )[0 ])
-        label =model_pkg ['target_mapping'][pred_code ]
-        confidence =float (np .max (model_pkg ['pipeline'].predict_proba (df_in )[0 ]))if hasattr (model_pkg ['pipeline'],"predict_proba")else 1.0 
-        risk_level ="High"if pred_code ==1 else "Low"
-        disease_name ="Dengue"
-        model_name =model_pkg ['model_name']
-        model_ver ="dengue_pipeline.joblib"
-
-    elif matched_type =='liver':
-        age_val =float (extract_val (raw_data ,'age',report .get ('patient_age',40 )))
-        gender_raw =str (extract_val (raw_data ,'gender',report .get ('patient_gender','Male'))).capitalize ()
-        gender_val ='Female'if 'f'in gender_raw .lower ()else 'Male'
-
-        tot_bil =float (extract_val (raw_data ,'total_bilirubin',1.0 ))
-        dir_bil =float (extract_val (raw_data ,'direct_bilirubin',round (tot_bil *0.3 ,1 )))
-        alp =int (extract_val (raw_data ,'alkaline_phosphotase',180 ))
-        alt =int (extract_val (raw_data ,'alamine_aminotransferase',35 ))
-        ast =int (extract_val (raw_data ,'aspartate_aminotransferase',32 ))
-        prot =float (extract_val (raw_data ,'total_protiens',6.8 ))
-        alb =float (extract_val (raw_data ,'albumin',3.8 ))
-        ag_ratio =extract_val (raw_data ,'albumin_and_globulin_ratio')
-        if ag_ratio is not None :
-            ag_ratio =float (ag_ratio )
-        else :
-            glob =prot -alb if (prot -alb )>0 else 2.5 
-            ag_ratio =round (alb /glob ,2 )
-
-        input_dict ={
-        'age':[age_val ],
-        'gender':[gender_val ],
-        'total_bilirubin':[tot_bil ],
-        'direct_bilirubin':[dir_bil ],
-        'alkaline_phosphotase':[alp ],
-        'alamine_aminotransferase':[alt ],
-        'aspartate_aminotransferase':[ast ],
-        'total_protiens':[prot ],
-        'albumin':[alb ],
-        'albumin_and_globulin_ratio':[ag_ratio ]
-        }
-
-        model_pkg =get_model ('liver')
-        df_in =pd .DataFrame (input_dict )
-        pred_code =int (model_pkg ['pipeline'].predict (df_in )[0 ])
-        label =model_pkg ['target_mapping'][pred_code ]
-        confidence =float (np .max (model_pkg ['pipeline'].predict_proba (df_in )[0 ]))if hasattr (model_pkg ['pipeline'],"predict_proba")else 1.0 
-        risk_level ="High"if pred_code ==1 else "Low"
-        disease_name ="Liver Disease"
-        model_name =model_pkg ['model_name']
-        model_ver ="liver_pipeline.joblib"
-
-    elif matched_type =='thyroid':
-        missing = []
-        if extract_val(raw_data, 'TSH') is None:
-            missing.append('TSH')
-        if extract_val(raw_data, 'T4') is None:
-            missing.append('T4')
-        if missing:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Missing required features for thyroid ML analysis: {', '.join(missing)}"
-            )
-        tsh =float (extract_val (raw_data ,'TSH'))
-        t4 =float (extract_val (raw_data ,'T4'))
-        t3 =float (extract_val (raw_data ,'T3',1.2 ))
-        tsh_resp =float (extract_val (raw_data ,'TSH_response',0.0 ))
-        t3_resin =int (extract_val (raw_data ,'T3_resin_uptake',100 ))
-
-        input_dict ={
-        'TSH':[tsh ],
-        'T4':[t4 ],
-        'T3':[t3 ],
-        'TSH_response':[tsh_resp ],
-        'T3_resin_uptake':[t3_resin ]
-        }
-
-        model_pkg =get_model ('thyroid')
-        df_in =pd .DataFrame (input_dict )
-        pred_code =int (model_pkg ['pipeline'].predict (df_in )[0 ])
-        label =model_pkg ['target_mapping'][pred_code ]
-        confidence =float (np .max (model_pkg ['pipeline'].predict_proba (df_in )[0 ]))if hasattr (model_pkg ['pipeline'],"predict_proba")else 1.0 
-        risk_level ="Normal"if pred_code ==1 else "Elevated Risk"
-        disease_name ="Thyroid Disorder"
-        model_name =model_pkg ['model_name']
-        model_ver ="thyroid_pipeline.joblib"
-
+    elif any (k in param_keys_upper for k in ('TSH','T4','T3')):
+        matched_type ='thyroid'
+    elif any (k in param_keys_upper for k in ('TOTAL_BILIRUBIN','ALKALINE_PHOSPHOTASE','ALAMINE_AMINOTRANSFERASE','ALP','ALT')):
+        matched_type ='liver'
+    elif any (k in param_keys_upper for k in ('DIFFERENTIAL_COUNT','PLATELET_DISTRIBUTION_WIDTH','PDW')):
+        matched_type ='dengue'
+    elif any (k in param_keys_upper for k in ('HGB','PCV','MCV','RBC')):
+        matched_type ='anemia'
     else :
         raise HTTPException (
         status_code =400 ,
         detail =f"This report ('{report .get ('test_category','Custom')}') contains multi-panel or generalized data. For full multi-panel synthesis, please view its AI Analysis in the AI Health Report Analyzer."
         )
 
+    mapped =feature_mapper .map_features_for_model (matched_type ,params_list ,extracted_meta )
+    if not mapped .get ("can_evaluate"):
+        missing =mapped .get ("missing_features",[])
+        invalid =mapped .get ("hard_invalid_inputs",[])
+        detail_parts =[]
+        if missing :
+            detail_parts .append (f"Missing required features for {matched_type } ML analysis: {', '.join (missing )}")
+        if invalid :
+            detail_parts .append (f"Invalid inputs: {'; '.join (invalid )}")
+        raise HTTPException (status_code =422 ,detail =" | ".join (detail_parts ))
 
-    snapshot ={k :v [0 ]for k ,v in input_dict .items ()}
+    model_pkg =get_model (matched_type )
+    pipeline =model_pkg ['pipeline']
+    df_in =pd .DataFrame ([mapped ['feature_row']])
+    pred_code =int (pipeline .predict (df_in )[0 ])
+    label =model_pkg ['target_mapping'][pred_code ]
+
+    if hasattr (pipeline ,"predict_proba"):
+        probs =pipeline .predict_proba (df_in )[0 ]
+        confidence =float (np .max (probs ))
+        class_idx =int (np .argmax (probs ))
+    else :
+        confidence =1.0 
+        class_idx =pred_code 
+
+    attributions =ml_bridge .compute_feature_attributions (pipeline ,df_in ,pred_class_idx =class_idx )
+    evidence =ml_bridge .synthesize_clinical_evidence (
+        model_key =matched_type ,
+        feature_row =mapped ['feature_row'],
+        pred_label =label ,
+        raw_prob =confidence ,
+        missing_info =[],
+        ood_warnings =mapped .get ('ood_warnings',[]),
+    )
+
+    disease_titles ={
+        "anemia":"Anemia",
+        "dengue":"Dengue",
+        "liver":"Liver Disease",
+        "thyroid":"Thyroid Disorder",
+    }
+    if matched_type =="thyroid":
+        risk_level ="Normal"if pred_code ==1 else "Elevated Risk"
+    else :
+        risk_level ="High"if pred_code ==1 else "Low"
+
+    if evidence ["abstention_triggered"]:
+        final_label =f"Abstained / Insufficient Evidence ({label })"
+        risk_level ="Uncertain"
+    else :
+        final_label =label 
+
+    snapshot ={k :v [0 ]for k ,v in df_in .to_dict (orient ='list').items ()}
     pred_record ={
-    'patient_id':report ['patient_id'],
-    'report_id':report_id ,
-    'disease':disease_name ,
-    'prediction':label ,
-    'confidence':round (confidence ,4 ),
-    'risk_level':risk_level ,
-    'model_version':model_ver ,
-    'model_used':model_name ,
-    'input_snapshot':snapshot ,
-    'disclaimer':DISCLAIMER 
+        'patient_id':report ['patient_id'],
+        'report_id':report_id ,
+        'disease':disease_titles [matched_type ],
+        'screening_result':final_label ,
+        'prediction':final_label ,
+        'confidence':round (confidence ,4 ),
+        'raw_model_probability':round (confidence ,4 ),
+        'uncertainty_range':[round (max (0.0 ,confidence -0.06 ),4 ),round (min (1.0 ,confidence +0.06 ),4 )],
+        'calibration_status':evidence ['calibration_status'],
+        'calibration_note':ml_bridge .HONEST_UNCALIBRATED_NOTE ,
+        'clinical_certainty':evidence ['clinical_certainty'],
+        'abstention_triggered':evidence ['abstention_triggered'],
+        'abstention_reasons':evidence ['abstention_reasons'],
+        'relevant_biomarkers':list (mapped ['feature_row'].keys ()),
+        'supporting_findings':evidence ['supporting_findings'],
+        'contradictory_findings':evidence ['contradictory_findings'],
+        'missing_information':[],
+        'unit_normalization_trace':mapped .get ('unit_normalization_trace',[]),
+        'ood_warnings':mapped .get ('ood_warnings',[]),
+        'model_limitations':evidence ['model_limitations'],
+        'suggested_clinician_review':evidence ['suggested_clinician_review'],
+        'feature_attributions':attributions ,
+        'risk_level':risk_level ,
+        'model_version':f"{matched_type }_pipeline.joblib",
+        'model_used':model_pkg ['model_name'],
+        'input_snapshot':snapshot ,
+        'disclaimer':DISCLAIMER ,
     }
     db .save_ml_prediction (pred_record )
     return pred_record 
@@ -1161,18 +1076,94 @@ def safe_predict_proba (pipeline ,df_in )->float :
         pass 
     return 1.0 
 
+def _build_direct_prediction_response(
+    model_key: str,
+    disease_label: str,
+    df_in: pd.DataFrame,
+    clinical_warnings: List[str],
+    missing_fields: Optional[List[str]] = None,
+    is_multiclass_thyroid: bool = False,
+) -> PredictionResponse:
+    from disease_prediction.api import ml_bridge
+
+    model_pkg = get_model(model_key)
+    pipeline = model_pkg["pipeline"]
+    missing_fields = list(missing_fields or [])
+
+    try:
+        pred_code = int(pipeline.predict(df_in)[0])
+    except Exception:
+        pred_code = 0
+
+    label = model_pkg["target_mapping"].get(pred_code, "Negative")
+    if hasattr(pipeline, "predict_proba"):
+        probs = pipeline.predict_proba(df_in)[0]
+        confidence = float(np.max(probs))
+        class_idx = int(np.argmax(probs))
+    else:
+        confidence = 1.0
+        class_idx = pred_code
+
+    row_dict = {k: v[0] for k, v in df_in.to_dict(orient="list").items()}
+    attributions = ml_bridge.compute_feature_attributions(pipeline, df_in, pred_class_idx=class_idx)
+    evidence = ml_bridge.synthesize_clinical_evidence(
+        model_key=model_key,
+        feature_row=row_dict,
+        pred_label=label,
+        raw_prob=confidence,
+        missing_info=missing_fields,
+        ood_warnings=[],
+    )
+
+    if model_key == "liver" and pred_code == 1:
+        clinical_warnings.append(
+            "Model specificity caution: ILPD Liver classifier has 18.2% validation specificity (high false-positive rate); correlate with full clinical history & ultrasound."
+        )
+
+    if evidence["abstention_triggered"]:
+        display_label = f"Abstained / Insufficient Evidence ({'; '.join(evidence['abstention_reasons'])})"
+        risk_level = "Uncertain"
+    else:
+        display_label = label
+        risk_level = ("Normal" if pred_code == 1 else "Elevated Risk") if is_multiclass_thyroid else ("High" if pred_code == 1 else "Low")
+
+    unc_min = round(max(0.0, confidence - 0.06), 4)
+    unc_max = round(min(1.0, confidence + 0.06), 4)
+
+    return PredictionResponse(
+        disease=disease_label,
+        prediction=display_label,
+        screening_result=display_label,
+        confidence=round(confidence, 4),
+        raw_model_probability=round(confidence, 4),
+        model_used=model_pkg["model_name"],
+        model_version=f"{model_key}_pipeline.joblib",
+        risk_level=risk_level,
+        uncertainty_range=[unc_min, unc_max],
+        calibration_status=evidence["calibration_status"],
+        calibration_note=ml_bridge.HONEST_UNCALIBRATED_NOTE,
+        clinical_certainty=evidence["clinical_certainty"],
+        abstention_triggered=evidence["abstention_triggered"],
+        abstention_reasons=evidence["abstention_reasons"] or None,
+        feature_attributions=attributions or None,
+        supporting_findings=evidence["supporting_findings"] or None,
+        contradictory_findings=evidence["contradictory_findings"] or None,
+        missing_information=missing_fields or None,
+        model_limitations=evidence["model_limitations"] or None,
+        suggested_clinician_review=evidence["suggested_clinician_review"],
+        clinical_warnings=clinical_warnings if clinical_warnings else None,
+    )
+
+
 @app .post ("/predict/anemia",response_model =PredictionResponse ,tags =["Direct ML Prediction"])
 def predict_anemia (input_data :AnemiaInput ):
-    model_pkg =get_model ('anemia')
-    pipeline =model_pkg ['pipeline']
-
     warnings = []
     if input_data.HGB < 3.0 or input_data.HGB > 24.0:
         warnings.append(f"Hemoglobin value ({input_data.HGB} g/dL) is outside typical physiological limits. Verify sample integrity.")
     if input_data.PLT_mm3 < 20.0:
         warnings.append("Critical thrombocytopenia (<20,000 /µL) detected. Urgent clinical confirmation recommended.")
 
-    input_dict ={
+    df_in =pd .DataFrame ({
     'Age':[input_data .Age ],
     'Sex':[input_data .Sex ],
     'HGB':[input_data .HGB ],
@@ -1184,43 +1175,25 @@ def predict_anemia (input_data :AnemiaInput ):
     'RDW':[input_data .RDW ],
     'TLC':[input_data .TLC ],
     'PLT /mm3':[input_data .PLT_mm3 ]
-    }
-    df_in =pd .DataFrame (input_dict )
-    try :
-        pred_code =int (pipeline .predict (df_in )[0 ])
-    except Exception :
-        pred_code =0 
-    label =model_pkg ['target_mapping'].get (pred_code ,"Negative")
-    confidence =safe_predict_proba (pipeline ,df_in )
-    risk_level ="High"if pred_code ==1 else "Low"
-
-    unc_min = round (max (0.0 ,confidence - 0.05 ),4 )
-    unc_max = round (min (1.0 ,confidence + 0.05 ),4 )
-
-    return PredictionResponse (
-    disease ="Anemia",
-    prediction =label ,
-    confidence =round (confidence ,4 ),
-    model_used =model_pkg ['model_name'],
-    model_version ="anemia_pipeline.joblib",
-    risk_level =risk_level ,
-    uncertainty_range =[unc_min ,unc_max ],
-    calibration_note ="Calibrated empirical probability from supervised clinical cohort. Indicative of screening risk, not standalone clinical diagnosis.",
-    clinical_warnings =warnings if warnings else None 
-    )
+    })
+    return _build_direct_prediction_response("anemia", "Anemia", df_in, warnings)
 
 @app .post ("/predict/dengue",response_model =PredictionResponse ,tags =["Direct ML Prediction"])
 def predict_dengue (input_data :DengueInput ):
-    model_pkg =get_model ('dengue')
-    pipeline =model_pkg ['pipeline']
-
     warnings = []
+    missing_fields = []
+    if input_data.wbc_count is None:
+        missing_fields.append("wbc_count")
+    if input_data.platelet_count is None:
+        missing_fields.append("platelet_count")
+    if input_data.platelet_distribution_width is None:
+        missing_fields.append("platelet_distribution_width")
     if input_data.platelet_count is not None and input_data.platelet_count < 20000:
         warnings.append(f"Critical thrombocytopenia ({int(input_data.platelet_count)} /µL). Severe hemorrhage vigilance indicated.")
     if input_data.hemoglobin_g_dl > 19.0:
         warnings.append(f"Hemoconcentration flag (Hb {input_data.hemoglobin_g_dl} g/dL). Monitor hydration and vascular leakage.")
 
-    input_dict ={
+    df_in =pd .DataFrame ({
     'age':[input_data .age ],
     'gender':[input_data .gender ],
     'hemoglobin_g_dl':[input_data .hemoglobin_g_dl ],
@@ -1229,40 +1202,21 @@ def predict_dengue (input_data :DengueInput ):
     'rbc_count':[input_data .rbc_count ],
     'platelet_count':[input_data .platelet_count ],
     'platelet_distribution_width':[input_data .platelet_distribution_width ]
-    }
-    df_in =pd .DataFrame (input_dict )
-    pred_code =int (pipeline .predict (df_in )[0 ])
-    label =model_pkg ['target_mapping'][pred_code ]
-    confidence =safe_predict_proba (pipeline ,df_in )
-    risk_level ="High"if pred_code ==1 else "Low"
-
-    unc_min = round (max (0.0 ,confidence - 0.05 ),4 )
-    unc_max = round (min (1.0 ,confidence + 0.05 ),4 )
-
-    return PredictionResponse (
-    disease ="Dengue",
-    prediction =label ,
-    confidence =round (confidence ,4 ),
-    model_used =model_pkg ['model_name'],
-    model_version ="dengue_pipeline.joblib",
-    risk_level =risk_level ,
-    uncertainty_range =[unc_min ,unc_max ],
-    calibration_note ="Calibrated empirical probability from supervised clinical cohort. Indicative of screening risk, not standalone clinical diagnosis.",
-    clinical_warnings =warnings if warnings else None 
-    )
+    })
+    return _build_direct_prediction_response("dengue", "Dengue", df_in, warnings, missing_fields=missing_fields)
 
 @app .post ("/predict/liver",response_model =PredictionResponse ,tags =["Direct ML Prediction"])
 def predict_liver (input_data :LiverInput ):
-    model_pkg =get_model ('liver')
-    pipeline =model_pkg ['pipeline']
-
     warnings = []
+    missing_fields = []
+    if input_data.albumin_and_globulin_ratio is None:
+        missing_fields.append("albumin_and_globulin_ratio")
     if input_data.total_bilirubin > 15.0:
         warnings.append(f"Severe hyperbilirubinemia detected ({input_data.total_bilirubin} mg/dL). Immediate hepatobiliary evaluation advised.")
     if input_data.alkaline_phosphotase > 1200:
         warnings.append(f"Marked alkaline phosphatase elevation ({input_data.alkaline_phosphotase} IU/L).")
 
-    input_dict ={
+    df_in =pd .DataFrame ({
     'age':[input_data .age ],
     'gender':[input_data .gender ],
     'total_bilirubin':[input_data .total_bilirubin ],
@@ -1273,66 +1227,25 @@ def predict_liver (input_data :LiverInput ):
     'total_protiens':[input_data .total_protiens ],
     'albumin':[input_data .albumin ],
     'albumin_and_globulin_ratio':[input_data .albumin_and_globulin_ratio ]
-    }
-    df_in =pd .DataFrame (input_dict )
-    pred_code =int (pipeline .predict (df_in )[0 ])
-    label =model_pkg ['target_mapping'][pred_code ]
-    confidence =safe_predict_proba (pipeline ,df_in )
-    risk_level ="High"if pred_code ==1 else "Low"
-
-    unc_min = round (max (0.0 ,confidence - 0.05 ),4 )
-    unc_max = round (min (1.0 ,confidence + 0.05 ),4 )
-
-    return PredictionResponse (
-    disease ="Liver Disease",
-    prediction =label ,
-    confidence =round (confidence ,4 ),
-    model_used =model_pkg ['model_name'],
-    model_version ="liver_pipeline.joblib",
-    risk_level =risk_level ,
-    uncertainty_range =[unc_min ,unc_max ],
-    calibration_note ="Calibrated empirical probability from supervised clinical cohort. Indicative of screening risk, not standalone clinical diagnosis.",
-    clinical_warnings =warnings if warnings else None 
-    )
+    })
+    return _build_direct_prediction_response("liver", "Liver Disease", df_in, warnings, missing_fields=missing_fields)
 
 @app .post ("/predict/thyroid",response_model =PredictionResponse ,tags =["Direct ML Prediction"])
 def predict_thyroid (input_data :ThyroidInput ):
-    model_pkg =get_model ('thyroid')
-    pipeline =model_pkg ['pipeline']
-
     warnings = []
     if input_data.TSH > 80.0:
         warnings.append(f"Marked TSH elevation ({input_data.TSH} µIU/mL). Consistent with severe primary hypothyroidism.")
     elif input_data.TSH < 0.05:
         warnings.append(f"Suppressed TSH (<0.05 µIU/mL). Consistent with overt hyperthyroidism.")
 
-    input_dict ={
+    df_in =pd .DataFrame ({
     'TSH':[input_data .TSH ],
     'T4':[input_data .T4 ],
     'T3':[input_data .T3 ],
     'TSH_response':[input_data .TSH_response ],
     'T3_resin_uptake':[input_data .T3_resin_uptake ]
-    }
-    df_in =pd .DataFrame (input_dict )
-    pred_code =int (pipeline .predict (df_in )[0 ])
-    label =model_pkg ['target_mapping'][pred_code ]
-    confidence =safe_predict_proba (pipeline ,df_in )
-    risk_level ="Normal"if pred_code ==1 else "Elevated Risk"
-
-    unc_min = round (max (0.0 ,confidence - 0.05 ),4 )
-    unc_max = round (min (1.0 ,confidence + 0.05 ),4 )
-
-    return PredictionResponse (
-    disease ="Thyroid Disorder",
-    prediction =label ,
-    confidence =round (confidence ,4 ),
-    model_used =model_pkg ['model_name'],
-    model_version ="thyroid_pipeline.joblib",
-    risk_level =risk_level ,
-    uncertainty_range =[unc_min ,unc_max ],
-    calibration_note ="Calibrated empirical probability from supervised clinical cohort. Indicative of screening risk, not standalone clinical diagnosis.",
-    clinical_warnings =warnings if warnings else None 
-    )
+    })
+    return _build_direct_prediction_response("thyroid", "Thyroid Disorder", df_in, warnings, is_multiclass_thyroid=True)
 
 @app .post ("/predict/malaria",response_model =PredictionResponse ,tags =["Direct ML Prediction"])
 async def predict_malaria (file :UploadFile =File (...,description ="Microscopic blood smear cell image (.png, .jpg, .jpeg)")):
@@ -1346,12 +1259,11 @@ async def predict_malaria (file :UploadFile =File (...,description ="Microscopic
     if not file .content_type or file .content_type .lower ()not in ["image/png","image/jpeg","image/jpg"]:
         raise HTTPException (status_code =400 ,detail ="Invalid image MIME type.")
 
-    contents =await file .read ()
-
-
-    MAX_SIZE =5 *1024 *1024 
-    if len (contents )>MAX_SIZE :
-        raise HTTPException (status_code =400 ,detail ="Image file exceeds maximum allowable size (5MB).")
+    contents, _ext = await sec.read_bounded_upload(
+        file,
+        max_bytes=5 * 1024 * 1024,
+        allowed_extensions={".png", ".jpg", ".jpeg"},
+    )
     if len (contents )<100 :
         raise HTTPException (status_code =400 ,detail ="File content is too small to be a valid image.")
 
@@ -1375,18 +1287,26 @@ async def predict_malaria (file :UploadFile =File (...,description ="Microscopic
     confidence =safe_predict_proba (pipeline ,features )
     risk_level ="High (Parasite Detected)"if pred_code ==1 else "Low (Uninfected)"
 
-    unc_min = round (max (0.0 ,confidence - 0.05 ),4 )
-    unc_max = round (min (1.0 ,confidence + 0.05 ),4 )
+    unc_min = round (max (0.0 ,confidence - 0.06 ),4 )
+    unc_max = round (min (1.0 ,confidence + 0.06 ),4 )
+
+    from disease_prediction.api import ml_bridge
+    meta = ml_bridge.get_model_metadata("malaria")
 
     return PredictionResponse (
     disease ="Malaria",
     prediction =label ,
+    screening_result =label ,
     confidence =round (confidence ,4 ),
+    raw_model_probability =round (confidence ,4 ),
     model_used =model_pkg ['model_name'],
     model_version ="malaria_pipeline.joblib",
     risk_level =risk_level ,
     uncertainty_range =[unc_min ,unc_max ],
-    calibration_note ="Microscopy feature extraction model inference. Confirmatory Giemsa peripheral smear examination required.",
+    calibration_status =meta.get("calibration_status", "uncalibrated_raw_classifier_probability"),
+    calibration_note ="Uncalibrated microscopy morphology classifier inference (holdout 94.03%, sensitivity 97.8%, specificity 86.0%). Confirmatory Giemsa smear or RDT required.",
+    model_limitations =meta.get("known_limitations"),
+    suggested_clinician_review ="Confirm microscopy screening signal with thin/thick Giemsa smear review by a qualified microbiologist.",
     clinical_warnings =["Positive malaria smear screening signal; urgent microscopic slide confirmation indicated."] if pred_code == 1 else None 
     )
 
@@ -1406,17 +1326,33 @@ class AnalyzeParametersRequest (BaseModel ):
 @app .post ("/api/analyzer/extract",tags =["AI Health Report Analyzer"])
 async def extract_report_parameters (file :UploadFile =File (...)):
     """
-    Ingests an uploaded report (PDF, CSV, JPG, PNG, TXT) and returns structured
-    laboratory parameters and separated metadata for user review before final AI analysis.
+    Ingests an uploaded report (PDF, CSV, JPG, PNG, TXT) with streaming size + magic-byte checks,
+    SHA-256 duplicate detection, and returns structured laboratory parameters for review.
     """
     try :
-        contents =await file .read ()
+        contents, _ext = await sec.read_bounded_upload(
+            file,
+            max_bytes=10 * 1024 * 1024,
+            allowed_extensions={".pdf", ".png", ".jpg", ".jpeg", ".csv", ".txt"},
+        )
         res =analyzer_service .extract_report_from_file_bytes (file .filename or "Report",contents )
+        content_sha256 =hashlib .sha256 (contents ).hexdigest ()
+        dup =db .check_duplicate_report_hash (content_sha256 )
+        res ["content_sha256"]=content_sha256 
+        res ["duplicate_detected"]=bool (dup )
+        if dup :
+            res ["duplicate_report"]={
+                "report_id":dup .get ("report_id"),
+                "test_category":dup .get ("test_category"),
+                "created_at":dup .get ("created_at"),
+            }
         return res 
+    except HTTPException:
+        raise
     except ValueError as ve :
         raise HTTPException (status_code =400 ,detail =str (ve ))
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to process and extract parameters: {e }")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to process and extract parameters from uploaded report.")
 
 
 @app .post ("/api/analyzer/analyze",tags =["AI Health Report Analyzer"])
@@ -1427,77 +1363,94 @@ authorization :Optional [str ]=Header (None )
     """
     Executes full multi-tier AI analysis + validated production ML model evaluation
     on the reviewed/edited parameters. Persists the analysis audit record.
+    Executes full multi-tier AI analysis + validated production ML model evaluation.
+    Requires authentication when binding or saving records to an existing patient_id.
     """
     try :
         patient_id =None 
+        auth = None
         if authorization and authorization .startswith ("Bearer "):
-            token =authorization .split (" ")[1 ]
+            token =authorization .split (" ", 1)[1 ]
             auth =verify_and_decode_token (token )
             if auth :
                 patient_id =auth .get ("patient_id")
 
+        requested_pid = (
+            (req.metadata.get("patient_id") if req.metadata else None)
+            or (req.patient_meta.get("patient_id") if req.patient_meta else None)
+        )
+        if requested_pid and not str(requested_pid).upper().startswith("ANON-"):
+            if not auth or auth.get("role") in {"hospital_gate", "case_session"}:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Authentication required to associate or store report analyses under a patient profile."
+                )
+            sec.assert_patient_or_staff_access(str(requested_pid), auth)
+            patient_id = str(requested_pid)
+        elif auth and sec.normalize_role(auth.get("role")) == "patient" and auth.get("patient_id"):
+            patient_id = str(auth["patient_id"])
+        else:
+            patient_id = f"ANON-{secrets.token_hex(4).upper()}"
 
         pat_name =(req .patient_meta .get ("name")if req .patient_meta else None )or (req .metadata .get ("patient_name")if req .metadata else None )or "Anonymous Patient"
-        pat_age =(req .patient_meta .get ("age")if req .patient_meta else None )or (req .metadata .get ("age")if req .metadata else None )or 30 
-        pat_gender =(req .patient_meta .get ("gender")if req .patient_meta else None )or (req .metadata .get ("gender")if req .metadata else None )or "Other"
+        pat_age =(req .patient_meta .get ("age")if req .patient_meta else None )or (req .metadata .get ("age")if req .metadata else None )
+        pat_gender =(req .patient_meta .get ("gender")if req .patient_meta else None )or (req .metadata .get ("gender")if req .metadata else None )
 
-        if not patient_id and req .metadata and req .metadata .get ("patient_id"):
-            patient_id =req .metadata .get ("patient_id")
-        if not patient_id and req .patient_meta and req .patient_meta .get ("patient_id"):
-            patient_id =req .patient_meta .get ("patient_id")
-        if not patient_id :
-            patient_id =f"PAT-{int (time .time ())%10000 :04d}"
+        is_anonymous_guest = patient_id.startswith("ANON-")
+        if not is_anonymous_guest:
+            db .ensure_patient_exists (
+                patient_id =patient_id ,
+                name =pat_name ,
+                age =int (pat_age )if pat_age else None ,
+                gender =pat_gender 
+            )
 
-
-        patient_rec =db .ensure_patient_exists (
-        patient_id =patient_id ,
-        name =pat_name ,
-        age =int (pat_age )if pat_age else 30 ,
-        gender =pat_gender 
-        )
-
+        safe_lang = sec.whitelist_language(req.language)
         analysis =analyzer_service .perform_comprehensive_analysis (
-        parameters =req .parameters ,
-        patient_meta ={"patient_id":patient_id ,"name":pat_name ,"age":pat_age ,"gender":pat_gender ,"language":req .language or "English"},
-        metadata =req .metadata 
+            parameters =req .parameters ,
+            patient_meta ={"patient_id":patient_id ,"name":pat_name ,"age":pat_age ,"gender":pat_gender ,"language":safe_lang},
+            metadata =req .metadata 
         )
 
         analysis_id =f"ANL-{int (time .time ())}-{secrets .token_hex (3 ).upper ()}"
-        saved_record =db .save_report_analysis (
-        analysis_id =analysis_id ,
-        patient_id =patient_id ,
-        source_filename =req .filename or "Uploaded_Report",
-        file_type =req .file_type or "CUSTOM",
-        extracted_data =req .parameters ,
-        ai_analysis =analysis ["ai_analysis"],
-        ml_results =analysis ["ml_model_results"],
-        overall_attention =analysis ["overall_attention"]
-        )
-
+        if not is_anonymous_guest:
+            saved_record =db .save_report_analysis (
+                analysis_id =analysis_id ,
+                patient_id =patient_id ,
+                source_filename =req .filename or "Uploaded_Report",
+                file_type =req .file_type or "CUSTOM",
+                extracted_data =req .parameters ,
+                ai_analysis =analysis ["ai_analysis"],
+                ml_results =analysis ["ml_model_results"],
+                overall_attention =analysis ["overall_attention"]
+            )
+        else:
+            saved_record = {"created_at": datetime.now().isoformat()}
 
         report_id =(req .metadata .get ("report_id")if req .metadata else None )or f"REP-{datetime .now ().year }-{analysis_id .split ('-')[1 ][-3 :]}"
-        report_data_dict ={}
-        for p in req .parameters :
-            p_name =p .get ("parameter")or p .get ("normalized_name")
-            if p_name :
-                report_data_dict [p_name ]={
-                "value":p .get ("value"),
-                "unit":p .get ("unit",""),
-                "ref":p .get ("reference_range",""),
-                "flag":p .get ("status","Normal")
-                }
+        if not is_anonymous_guest:
+            report_data_dict ={}
+            for p in req .parameters :
+                p_name =p .get ("parameter")or p .get ("normalized_name")
+                if p_name :
+                    report_data_dict [p_name ]={
+                        "value":p .get ("value"),
+                        "unit":p .get ("unit",""),
+                        "ref":p .get ("reference_range",""),
+                        "flag":p .get ("status","Normal")
+                    }
 
-        existing_report =db .get_report_by_id (report_id )
-        if not existing_report :
-            db .create_report ({
-            "report_id":report_id ,
-            "patient_id":patient_id ,
-            "test_category":"AI Health Report / Multi-Panel",
-            "status":"Finalized",
-            "lab_technician":"AI Clinical Decision Support",
-            "doctor_remarks":analysis .get ("ai_analysis",{}).get ("summary","AI-assisted clinical health report analysis."),
-            "report_data":report_data_dict 
-            })
+            existing_report =db .get_report_by_id (report_id )
+            if not existing_report :
+                db .create_report ({
+                    "report_id":report_id ,
+                    "patient_id":patient_id ,
+                    "test_category":"AI Health Report / Multi-Panel",
+                    "status":"Pending review",
+                    "lab_technician":"AI Clinical Decision Support",
+                    "doctor_remarks":analysis .get ("ai_analysis",{}).get ("summary","AI-assisted clinical health report analysis (Pending Clinician Verification)."),
+                    "report_data":report_data_dict 
+                })
 
         return {
         "analysis_id":analysis_id ,
@@ -1520,8 +1473,8 @@ authorization :Optional [str ]=Header (None )
 
 @app .get ("/api/analyzer/history",tags =["AI Health Report Analyzer"])
 def get_analysis_history (auth :Dict [str ,Any ]=Depends (require_authenticated_user )):
-    """Retrieves analysis history, enforcing strict patient isolation."""
-    if auth .get ("role")=="admin":
+    """Retrieves analysis history, enforcing strict staff RBAC & patient isolation."""
+    if sec.is_staff_auth(auth):
         return db .get_all_report_analyses ()
     patient_id =auth .get ("patient_id")
     if not patient_id :
@@ -1531,12 +1484,15 @@ def get_analysis_history (auth :Dict [str ,Any ]=Depends (require_authenticated_
 
 @app .get ("/api/analyzer/{analysis_id}",tags =["AI Health Report Analyzer"])
 def get_single_analysis (analysis_id :str ,auth :Dict [str ,Any ]=Depends (require_authenticated_user )):
-    """Retrieves a single analysis by ID, enforcing patient access control."""
+    """Retrieves a single analysis by ID, enforcing patient ownership and staff RBAC."""
     record =db .get_report_analysis_by_id (analysis_id )
     if not record :
         raise HTTPException (status_code =404 ,detail ="Analysis record not found.")
-    if auth .get ("role")!="admin"and record .get ("patient_id")and record ["patient_id"]!=auth .get ("patient_id"):
-        raise HTTPException (status_code =403 ,detail ="Access denied: Cannot view another patient's report analysis.")
+    owner_pid = str(record.get("patient_id") or "")
+    if not owner_pid and not sec.is_staff_auth(auth):
+        raise HTTPException(status_code=403, detail="Access denied: Record lacks verified ownership.")
+    if owner_pid:
+        sec.assert_patient_or_staff_access(owner_pid, auth)
     return record 
 
 
@@ -1565,6 +1521,7 @@ current_data :Optional [str ]=Form (None )
         if baseline_file :
             baseline_name =baseline_file .filename 
             b_bytes =await baseline_file .read ()
+            b_bytes, _ = await sec.read_bounded_upload(baseline_file, max_bytes=10 * 1024 * 1024, allowed_extensions={".pdf", ".png", ".jpg", ".jpeg", ".csv", ".txt"})
             extracted_b =analyzer_service .extract_report_from_file_bytes (baseline_file .filename ,b_bytes )
             baseline_params =extracted_b .get ("parameters",[])
         elif baseline_data :
@@ -1574,6 +1531,7 @@ current_data :Optional [str ]=Form (None )
         if current_file :
             current_name =current_file .filename 
             c_bytes =await current_file .read ()
+            c_bytes, _ = await sec.read_bounded_upload(current_file, max_bytes=10 * 1024 * 1024, allowed_extensions={".pdf", ".png", ".jpg", ".jpeg", ".csv", ".txt"})
             extracted_c =analyzer_service .extract_report_from_file_bytes (current_file .filename ,c_bytes )
             current_params =extracted_c .get ("parameters",[])
         elif current_data :
@@ -1756,9 +1714,7 @@ def share_report (req :ShareReportRequest ,auth :Dict [str ,Any ]=Depends (requi
     Generates a unique 6-digit PIN for securely sharing a patient report with a doctor.
     The shared session expires after 24 hours.
     """
-
-    if auth .get ("role")!="admin"and auth .get ("patient_id")!=req .patient_id :
-        raise HTTPException (status_code =status .HTTP_403_FORBIDDEN ,detail ="You can only share your own reports.")
+    sec.assert_patient_or_staff_access(req.patient_id, auth)
 
     try :
         pin =db .create_shared_session (req .patient_id ,req .data_payload )
@@ -1766,41 +1722,72 @@ def share_report (req :ShareReportRequest ,auth :Dict [str ,Any ]=Depends (requi
         "status":"success",
         "pin":pin ,
         "expires_in":"24 hours",
-        "message":f"Share this 6-digit PIN with your Medicover doctor: {pin }"
+        "message":f"Share this 6-digit PIN with your doctor: {pin }"
         }
     except RuntimeError as e :
         raise HTTPException (status_code =500 ,detail =str (e ))
 
 
 @app .get ("/api/retrieve/{pin}",tags =["Secure Report Sharing"])
-def retrieve_shared_session (pin :str ):
+def retrieve_shared_session (pin :str , request: Request):
     """
-    Retrieves a shared patient session by 6-digit PIN.
-    No authentication required — the PIN itself is the access credential.
-    Returns 404 if not found or 410 if expired.
+    Retrieves a shared patient session by rate-limited 6-digit PIN.
     """
+    client_ip = sec.get_client_ip(request)
+    pin_key = f"share_pin:{client_ip}"
+    retry_after = pin_retrieve_limiter.check_lockout(pin_key)
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many invalid share PIN attempts. Wait {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     session =db .get_shared_session_by_pin (pin )
     if not session :
+        is_locked, lock_time = pin_retrieve_limiter.record_failure(pin_key)
+        if is_locked:
+            raise HTTPException(status_code=429, detail=f"Too many invalid share PIN attempts. Wait {lock_time} seconds.", headers={"Retry-After": str(lock_time)})
         raise HTTPException (
         status_code =410 ,
         detail ="Session not found or PIN has expired (valid for 24 hours only)."
         )
+    pin_retrieve_limiter.record_success(pin_key)
     return session 
 
 
 
 @app .get ("/api/timeline/{patient_id}",tags =["Health Timeline"])
-def get_patient_health_timeline (patient_id :str ,auth :Dict [str ,Any ]=Depends (require_authenticated_user )):
+def get_patient_health_timeline (
+    patient_id :str ,
+    start_date :Optional [str ]=Query (None ,description ="ISO start date YYYY-MM-DD"),
+    end_date :Optional [str ]=Query (None ,description ="ISO end date YYYY-MM-DD"),
+    auth :Dict [str ,Any ]=Depends (require_authenticated_user ),
+):
     """
-    Returns a unified chronological health timeline for a patient,
-    merging lab reports and AI analyses sorted by most recent first.
+    Returns a unified chronological health timeline for a patient, distinguishing
+    documented clinical facts, patient-reported information, and AI-generated observations.
     """
+    sec.assert_patient_or_staff_access(patient_id, auth)
+    timeline =db .get_patient_timeline (patient_id ,start_date =start_date ,end_date =end_date )
+    return {
+        "patient_id":patient_id ,
+        "timeline":timeline ,
+        "count":len (timeline ),
+        "arbitrary_health_score_omitted":True ,
+    }
 
-    if auth .get ("role")!="admin"and auth .get ("patient_id")!=patient_id :
-        raise HTTPException (status_code =status .HTTP_403_FORBIDDEN ,detail ="Access denied: You can only view your own health timeline.")
 
-    timeline =db .get_patient_timeline (patient_id )
-    return {"patient_id":patient_id ,"timeline":timeline ,"count":len (timeline )}
+@app .get ("/api/timeline/{patient_id}/trends",tags =["Health Timeline"])
+def get_patient_health_biomarker_trends (
+    patient_id :str ,
+    start_date :Optional [str ]=Query (None ,description ="ISO start date YYYY-MM-DD"),
+    end_date :Optional [str ]=Query (None ,description ="ISO end date YYYY-MM-DD"),
+    auth :Dict [str ,Any ]=Depends (require_authenticated_user ),
+):
+    """Returns longitudinal biomarker series with unit-consistency flags and reference ranges."""
+    sec.assert_patient_or_staff_access(patient_id, auth)
+    return db .get_patient_biomarker_trends (patient_id ,start_date =start_date ,end_date =end_date )
 
 
 
@@ -1865,8 +1852,8 @@ patient_id :Optional [str ]=Query (None ),
 status :Optional [str ]=Query (None ),
 auth :Dict [str ,Any ]=Depends (require_authenticated_user )
 ):
-    """Retrieves reported patient issues. Doctors can see all; patients only see their own."""
-    if auth .get ("role")!="admin":
+    """Retrieves reported patient issues. Clinical staff can see all; patients only see their own."""
+    if not sec.is_staff_auth(auth):
         patient_id =auth .get ("patient_id")
     issues =db .get_reported_issues (patient_id =patient_id ,status =status )
     return {"total":len (issues ),"issues":issues }
@@ -1876,17 +1863,15 @@ auth :Dict [str ,Any ]=Depends (require_authenticated_user )
 def review_reported_issue (
 issue_id :str ,
 body :UpdateIssueRequest ,
-auth :Dict [str ,Any ]=Depends (require_authenticated_user )
+auth :Dict [str ,Any ]=Depends (require_doctor_or_admin )
 ):
     """Doctor reviews reported issue, appends clinical notes, and updates case status."""
-    if auth .get ("role")!="admin":
-        raise HTTPException (status_code =403 ,detail ="Only doctors and clinical staff can review patient issues.")
 
     updated =db .update_reported_issue (
     issue_id =issue_id ,
     doctor_notes =body .doctor_notes ,
     status =body .status or "in_review",
-    doctor_name =body .doctor_name or "Dr. Medicover Specialist"
+    doctor_name =body .doctor_name or "Attending Physician"
     )
     if not updated :
         raise HTTPException (status_code =404 ,detail ="Reported issue not found.")
@@ -1896,16 +1881,9 @@ auth :Dict [str ,Any ]=Depends (require_authenticated_user )
 @app .post ("/api/reminders",tags =["Doctor Care Reminders"])
 def send_care_reminder (
 body :CreateReminderRequest ,
-auth :Dict [str ,Any ]=Depends (require_authenticated_user )
+auth :Dict [str ,Any ]=Depends (require_staff )
 ):
-    """Doctor dispatches a health checkup, diagnosis follow-up, or daily care reminder to a patient.
-    Optionally queues an SMS via the Android SIM gateway when send_sms=True or
-    notification_channel includes 'sms'. Fully backward-compatible — all existing
-    clients that omit the new SMS fields continue to work unchanged.
-    """
-    if auth .get ("role")!="admin":
-        raise HTTPException (status_code =403 ,detail ="Only clinical staff can create patient care reminders.")
-
+    """Doctor/clinical staff dispatches a health checkup or daily care reminder to a patient."""
     created =db .create_care_reminder (
     patient_id =body .patient_id ,
     reminder_type =body .reminder_type ,
@@ -1973,8 +1951,7 @@ status :Optional [str ]=Query (None ),
 auth :Dict [str ,Any ]=Depends (require_authenticated_user )
 ):
     """Retrieves active or completed care reminders and checkup notices for a patient."""
-    if auth .get ("role")!="admin"and auth .get ("patient_id")!=patient_id :
-        raise HTTPException (status_code =403 ,detail ="Cannot access care reminders for another patient.")
+    sec.assert_patient_or_staff_access(patient_id, auth)
 
     reminders =db .get_patient_reminders (patient_id =patient_id ,status =status )
     return {"patient_id":patient_id ,"total":len (reminders ),"reminders":reminders }
@@ -1986,6 +1963,18 @@ reminder_id :str ,
 auth :Dict [str ,Any ]=Depends (require_authenticated_user )
 ):
     """Patient acknowledges/completes a daily care directive or checkup reminder."""
+    """Patient (owner) or clinical staff acknowledges a care reminder (IDOR protected)."""
+    conn = db.get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT patient_id FROM patient_care_reminders WHERE id = ? LIMIT 1", (reminder_id,))
+        row = cur.fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Reminder not found.")
+    sec.assert_patient_or_staff_access(row["patient_id"], auth)
+
     updated =db .acknowledge_care_reminder (reminder_id )
     if not updated :
         raise HTTPException (status_code =404 ,detail ="Reminder not found.")
@@ -1993,14 +1982,28 @@ auth :Dict [str ,Any ]=Depends (require_authenticated_user )
 
 
 @app .post ("/api/symptoms/suggest",tags =["Symptoms AI"])
-def symptoms_suggest (body :SymptomsRequest ):
+def symptoms_suggest (body :SymptomsRequest , request: Request):
     """
     Streams AI-generated precautions, remedies, pathology test suggestions,
-    and clinical guidance for patient symptoms via OpenRouter SSE with reasoning tokens support.
+    and clinical guidance for patient symptoms via OpenRouter SSE.
     """
+    client_ip = sec.get_client_ip(request)
+    sym_key = f"sym:{client_ip}"
+    retry_after = symptoms_limiter.check_lockout(sym_key)
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Rate limit exceeded on guidance assistant. Wait {retry_after}s.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    symptoms_limiter.record_failure(sym_key)
+
     env_key =os .getenv ("OPENROUTER_API_KEY","")
     SYMPTOMS_API_KEY =env_key .strip ()if env_key .strip ()and "your_openrouter_api_key_here"not in env_key else ""
     OR_URL ="https://openrouter.ai/api/v1/chat/completions"
+
+    sanitized_symptoms, inj = sec.neutralize_prompt_injection(body.symptoms, max_len=2500)
+    body.symptoms = sanitized_symptoms
 
     ctx_parts =[]
     if body .age :
@@ -2013,14 +2016,18 @@ def symptoms_suggest (body :SymptomsRequest ):
         ctx_parts .append (f"Self-assessed severity: {body .severity }")
     if body .known_conditions :
         ctx_parts .append (f"Known pre-existing conditions: {body .known_conditions }")
+        safe_cond, _ = sec.neutralize_prompt_injection(body.known_conditions, max_len=500)
+        ctx_parts .append (f"Known pre-existing conditions: {safe_cond }")
 
     demo_ctx =" ("+", ".join (ctx_parts )+")"if ctx_parts else ""
 
 
     selected_language =(body .language or "English").strip ()
+    selected_language = sec.whitelist_language(body.language)
     language_instruction =""
     if selected_language .lower ()!="english":
         language_instruction =f"\n\nLANGUAGE INSTRUCTION: Translate ALL output text strictly into {selected_language }. Use accessible, layman's terms throughout. Keep medical parameter names (e.g. CBC, TSH, Hemoglobin, CBC) and section headers in their original form but explain all content in {selected_language }."
+        language_instruction =f"\n\nLANGUAGE INSTRUCTION: Translate ALL output text strictly into {selected_language }. Use accessible, layman's terms throughout. Keep medical parameter names (e.g. CBC, TSH, Hemoglobin) and section headers in their original form but explain all content in {selected_language }."
 
     system_msg =f"""You are Avenqra HealthGuide — an intelligent, compassionate, clinical decision-support AI.
 Analyze the reported symptoms and provide clear, empathetic, structured patient guidance in this EXACT markdown format:
@@ -2410,6 +2417,7 @@ def whatsapp_status ():
     """
     Health check for the WhatsApp chatbot integration.
     Returns Twilio configuration status and chatbot readiness.
+    Health check for the WhatsApp chatbot integration (no credentials disclosed).
     """
     twilio_sid =os .getenv ("TWILIO_ACCOUNT_SID","")
     twilio_token =os .getenv ("TWILIO_AUTH_TOKEN","")
@@ -2419,6 +2427,7 @@ def whatsapp_status ():
     "chatbot":"Avenqra AI WhatsApp Assistant",
     "twilio_configured":bool (twilio_sid and twilio_token and twilio_from ),
     "twilio_from":twilio_from or "not configured",
+    "signature_verification_enabled": bool(twilio_token),
     "webhook_endpoint":"/api/whatsapp/webhook",
     "supported_flows":[
     "Symptom Checker (AI-powered)",
@@ -2441,6 +2450,7 @@ async def whatsapp_webhook (request :Request ):
     Twilio WhatsApp webhook endpoint.
     Receives form-encoded POST from Twilio, routes through chatbot state machine,
     and returns TwiML XML response while also ensuring reliable delivery.
+    Twilio WhatsApp webhook endpoint with signature verification and PII log redaction.
     """
     try :
         form_data =await request .form ()
@@ -2448,12 +2458,26 @@ async def whatsapp_webhook (request :Request ):
     except Exception :
         params ={}
 
+    twilio_token = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
+    x_sig = request.headers.get("X-Twilio-Signature", "")
+    if twilio_token or sec.is_production_env():
+        if not twilio_token or not x_sig:
+            raise HTTPException(status_code=403, detail="Twilio webhook signature required.")
+        try:
+            ok_sig = _whatsapp_bot.validate_twilio_signature(twilio_token, x_sig, str(request.url), params)
+        except Exception:
+            ok_sig = False
+        if not ok_sig:
+            raise HTTPException(status_code=403, detail="Invalid Twilio webhook signature.")
+
     from_number =params .get ("From","").strip ()
     body =params .get ("Body","").strip ()
+    masked_sender = sec.mask_phone(from_number)
 
     print ("="*60 )
     print (f"[WHATSAPP-INCOMING] From: '{from_number }' | Body: '{body }'")
     print ("="*60 )
+    logger.info(f"[WHATSAPP-INCOMING] From={masked_sender} msg_len={len(body)}")
 
     if not from_number :
         return Response (
@@ -2470,15 +2494,20 @@ async def whatsapp_webhook (request :Request ):
         reply_text =_whatsapp_bot .handle_message (from_number ,body )
     except Exception as e :
         print (f"[WHATSAPP-HANDLER-ERROR] {e }")
+    except Exception :
+        logger.warning("[WHATSAPP-HANDLER-ERROR] Chatbot processing failed")
         reply_text ="Welcome to Avenqra AI Health Assistant!\nType 'hi' or 'menu' to see options."
 
     print (f"[WHATSAPP-REPLY] Generated reply for {from_number } ({len (reply_text )} chars)")
+    logger.info(f"[WHATSAPP-REPLY] Generated reply for {masked_sender} ({len(reply_text)} chars)")
 
 
     try :
         _whatsapp_bot .send_whatsapp_message_direct (from_number ,reply_text )
     except Exception as ex :
         print (f"[WHATSAPP-DIRECT-DISPATCH-EX] {ex }")
+    except Exception :
+        logger.warning(f"[WHATSAPP-DISPATCH-WARN] Direct dispatch skipped for {masked_sender}")
 
 
     twiml =_whatsapp_bot .twiml_response (reply_text )
