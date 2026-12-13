@@ -1,0 +1,147 @@
+{
+  "registry_version": "2.0.0",
+  "generated_at": "2026-12-13",
+  "calibration_policy": "All tabular and imaging classifiers output uncalibrated raw model probabilities/scores (predict_proba). No post-hoc Platt scaling or isotonic regression is fitted. Raw probabilities must NEVER be interpreted as calibrated disease incidence probabilities.",
+  "clinical_disclaimer": "Research and clinical decision-support screening models only. Not cleared or approved by CDSCO, FDA, or CE for standalone clinical diagnosis.",
+  "models": {
+    "anemia": {
+      "model_name": "Anemia Screening Classifier",
+      "model_version": "anemia_pipeline.joblib",
+      "algorithm": "Logistic Regression with StandardScaler & OneHotEncoder",
+      "intended_use": "Adult CBC red-cell morphology screening for microcytic/normocytic anemia patterns.",
+      "dataset_provenance": "disease_prediction/datasets/anemia_clean.csv (stratified 80/20 split, random_state=42, zero duplicate rows).",
+      "feature_schema": ["Age", "Sex", "HGB", "RBC", "PCV", "MCV", "MCH", "MCHC", "RDW", "TLC", "PLT /mm3"],
+      "calibration_status": "uncalibrated_raw_classifier_probability",
+      "abstention_threshold": 0.55,
+      "holdout_metrics": {
+        "n_test": 71,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall_sensitivity": 1.0,
+        "specificity": 1.0,
+        "f1_score": 1.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "brier_score": 0.0148,
+        "ece_5bin": 0.0671,
+        "confusion_matrix": [[30, 0], [0, 41]],
+        "cv_5fold_accuracy": "0.9549 +/- 0.0164"
+      },
+      "known_limitations": [
+        "Small holdout cohort (n=71) from a single tabular source dataset; lacks multi-hospital external validation.",
+        "Does not differentiate underlying anemia etiology (iron deficiency vs thalassemia trait vs B12/folate or anemia of chronic disease).",
+        "Raw Logistic Regression probabilities are uncalibrated (ECE 0.0671)."
+      ]
+    },
+    "dengue": {
+      "model_name": "Dengue Hematology Screening Classifier",
+      "model_version": "dengue_pipeline.joblib",
+      "algorithm": "Random Forest Classifier with median/mode imputation & scaling",
+      "intended_use": "Hematology CBC screening pattern indicative of potential arboviral / Dengue thrombocytopenia pattern; requires NS1/IgM confirmation.",
+      "dataset_provenance": "disease_prediction/datasets/dengue_clean.csv (stratified 80/20 split, random_state=42).",
+      "feature_schema": ["age", "gender", "hemoglobin_g_dl", "wbc_count", "differential_count", "rbc_count", "platelet_count", "platelet_distribution_width"],
+      "calibration_status": "uncalibrated_raw_classifier_probability",
+      "abstention_threshold": 0.55,
+      "holdout_metrics": {
+        "n_test": 198,
+        "accuracy": 0.9293,
+        "precision": 0.9323,
+        "recall_sensitivity": 0.9612,
+        "specificity": 0.8696,
+        "f1_score": 0.9466,
+        "roc_auc": 0.9047,
+        "pr_auc": 0.9118,
+        "brier_score": 0.0722,
+        "ece_5bin": 0.0356,
+        "confusion_matrix": [[60, 9], [5, 124]],
+        "cv_5fold_accuracy": "0.9130 +/- 0.0236"
+      },
+      "known_limitations": [
+        "Lacks dengue-specific NS1 antigen or IgM/IgG serology features; relies solely on non-specific hematology indices (platelets, WBC, Hb).",
+        "False positive rate of 13.0% on non-dengue controls (specificity 86.96%); overlaps with other acute viral fevers.",
+        "Lacks prospective external multi-site validation."
+      ]
+    },
+    "liver": {
+      "model_name": "Hepatic Dysfunction Screening Classifier (ILPD)",
+      "model_version": "liver_pipeline.joblib",
+      "algorithm": "Gradient Boosting Classifier on Indian Liver Patient Dataset (ILPD)",
+      "intended_use": "Exploratory LFT screening signal only; high sensitivity triage flag with severe false-positive rate.",
+      "dataset_provenance": "disease_prediction/datasets/liver_clean.csv (ILPD, stratified 80/20 split, random_state=42).",
+      "feature_schema": ["age", "gender", "total_bilirubin", "direct_bilirubin", "alkaline_phosphotase", "alamine_aminotransferase", "aspartate_aminotransferase", "total_protiens", "albumin", "albumin_and_globulin_ratio"],
+      "calibration_status": "uncalibrated_raw_classifier_probability",
+      "abstention_threshold": 0.6,
+      "holdout_metrics": {
+        "n_test": 114,
+        "accuracy": 0.7368,
+        "precision": 0.7429,
+        "recall_sensitivity": 0.963,
+        "specificity": 0.1818,
+        "f1_score": 0.8387,
+        "roc_auc": 0.7512,
+        "pr_auc": 0.9057,
+        "brier_score": 0.1918,
+        "ece_5bin": 0.1442,
+        "confusion_matrix": [[6, 27], [3, 78]],
+        "cv_5fold_accuracy": "0.6930 +/- 0.0294"
+      },
+      "known_limitations": [
+        "CRITICAL LIMITATION: Holdout specificity is only 18.18% (27 false positives out of 33 non-liver controls; 81.8% false positive rate).",
+        "High calibration error (ECE 0.1442, Brier 0.1918) driven by class imbalance (~71% positive ILPD prevalence) and overlapping borderline enzyme values.",
+        "Positive results must ALWAYS be corroborated by reference ranges, imaging, and hepatology assessment; abstain when confidence < 0.60."
+      ]
+    },
+    "thyroid": {
+      "model_name": "Thyroid Endocrine Screening Classifier",
+      "model_version": "thyroid_pipeline.joblib",
+      "algorithm": "Multinomial Logistic Regression (Normal / Hyperthyroid / Hypothyroid)",
+      "intended_use": "Endocrine hormone screening across euthyroid, hyperthyroid, and hypothyroid hormone profiles.",
+      "dataset_provenance": "disease_prediction/datasets/thyroid_clean.csv (UCI New-Thyroid, stratified 80/20 split, random_state=42).",
+      "feature_schema": ["TSH", "T4", "T3", "TSH_response", "T3_resin_uptake"],
+      "calibration_status": "uncalibrated_raw_classifier_probability",
+      "abstention_threshold": 0.55,
+      "holdout_metrics": {
+        "n_test": 43,
+        "accuracy": 1.0,
+        "precision_weighted": 1.0,
+        "recall_weighted_sensitivity": 1.0,
+        "f1_weighted": 1.0,
+        "roc_auc_ovr": 1.0,
+        "confusion_matrix": [[30, 0, 0], [0, 7, 0], [0, 0, 6]],
+        "cv_5fold_accuracy": "0.9581 +/- 0.0309"
+      },
+      "known_limitations": [
+        "Very small test cohort (n=43: 30 Normal, 7 Hyperthyroid, 6 Hypothyroid) from legacy UCI New-Thyroid protocol including TRH stimulation test (TSH_response) and T3 resin uptake.",
+        "Many routine outpatient thyroid panels measure only TSH/fT4/fT3 and lack TSH_response/T3_resin_uptake; system must abstain rather than fabricate missing assays."
+      ]
+    },
+    "malaria": {
+      "model_name": "Malaria Thin Blood Smear Microscopy Classifier",
+      "model_version": "malaria_pipeline.joblib",
+      "algorithm": "Gradient Boosting Classifier on HSV/cell morphological texture features",
+      "intended_use": "Research microscopy screening aid on isolated stained red blood cell images.",
+      "dataset_provenance": "disease_prediction/datasets/malaria_simple/ (train/test folders deduplicated by SHA-256 hash; 0 train-test image overlap).",
+      "feature_schema": ["HSV color histograms & morphological stain contrast features (image tensor)"],
+      "calibration_status": "uncalibrated_raw_classifier_probability",
+      "abstention_threshold": 0.6,
+      "holdout_metrics": {
+        "n_test": 134,
+        "accuracy": 0.9403,
+        "precision": 0.9368,
+        "recall_sensitivity": 0.978,
+        "specificity": 0.8605,
+        "f1_score": 0.957,
+        "roc_auc": 0.9826,
+        "pr_auc": 0.9927,
+        "brier_score": 0.0597,
+        "ece_5bin": 0.0573,
+        "confusion_matrix": [[37, 6], [2, 89]],
+        "cv_5fold_accuracy": "N/A (fixed deduplicated split)"
+      },
+      "known_limitations": [
+        "Trained on cropped single-cell Giemsa-stained smear images; whole-slide fields, non-Giemsa stains, or synthetic graphics are out-of-distribution.",
+        "Fixed split holdout of 134 images (43 uninfected, 91 parasitized); requires parasitologist / RDT confirmation."
+      ]
+    }
+  }
+}

@@ -488,12 +488,12 @@ report_md =f"""# Rigorous Machine Learning Model Audit & Validation Report
 * **Leakage Audit**: **PASSED (Deduplication Applied)**.
   - Raw dataset contained 25 duplicate image hashes between train and test folders.
   - The training pipeline now strictly filters out test hashes prior to feature extraction, ensuring **0 image leakage / 0 hash overlap**.
-* **Evaluation on Unseen Images (134 test images)**:
-  - Test Accuracy: **97.76%**
-  - Precision: **98.89%**
-  - Recall: **97.80%**
-  - F1-Score: **98.34%**
-  - Confusion Matrix: 42/43 Uninfected correctly identified, 89/91 Parasite correctly identified.
+* **Evaluation on Unseen Images ({len(y_test_m)} test images)**:
+  - Test Accuracy: **{acc_m * 100:.2f}%**
+  - Precision: **{prec_m * 100:.2f}%**
+  - Recall: **{rec_m * 100:.2f}%**
+  - F1-Score: **{f1_m * 100:.2f}%**
+  - Confusion Matrix: {int(cm_m[0][0])}/{int(cm_m[0][0] + cm_m[0][1])} Uninfected correctly identified, {int(cm_m[1][1])}/{int(cm_m[1][0] + cm_m[1][1])} Parasite correctly identified.
   - **Verdict**: Fully trustworthy evaluation on strictly unseen microscopic images.
 
 ---

@@ -15,8 +15,9 @@ import api.database as db
 
 client = TestClient(app)
 
-ADMIN_GATEWAY_TOKEN = "medlens-sms-gateway-secret-2026"
-ADMIN_USER_TOKEN = generate_signed_token({"role": "admin", "username": "admin_doctor"})
+ADMIN_GATEWAY_TOKEN = os.environ.setdefault("SMS_GATEWAY_TOKEN_SECRET", "test-only-sms-gateway-secret")
+os.environ["SMS_GATEWAY_TOKEN_SECRET"] = ADMIN_GATEWAY_TOKEN
+ADMIN_USER_TOKEN = generate_signed_token({"role": "hospital_admin", "username": "admin_doctor", "staff_id": "STAFF-ADM-1"})
 ADMIN_AUTH_HEADERS = {"Authorization": f"Bearer {ADMIN_USER_TOKEN}"}
 
 

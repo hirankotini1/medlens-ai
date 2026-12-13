@@ -1,13 +1,20 @@
 """
 FastAPI Router for Hospital Operations Intelligence
 """
+import logging
 import os 
 from typing import Optional ,List ,Dict ,Any 
-from fastapi import APIRouter ,Query ,HTTPException ,Response ,Request 
+from fastapi import APIRouter ,Query ,HTTPException ,Response ,Request ,Header ,Depends 
 from fastapi .responses import HTMLResponse ,PlainTextResponse 
 
-from disease_prediction .hospital_operations .service import HospitalOperationsService 
+try :
+    from disease_prediction .hospital_operations .service import HospitalOperationsService 
+    from disease_prediction .api import security as sec 
+except ImportError :
+    from hospital_operations .service import HospitalOperationsService 
+    import security as sec 
 
+logger =logging .getLogger (__name__ )
 router =APIRouter (prefix ="/api/operations",tags =["Hospital Operations"])
 
 
@@ -15,7 +22,10 @@ _ops_service =HospitalOperationsService ()
 
 
 @router .get ("/overview")
-def get_operations_overview (force_refresh :bool =False ):
+def get_operations_overview (
+    force_refresh :bool =False ,
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Returns the unified hospital operations overview answering the 4 primary leadership questions:
     1. How many active patients?
@@ -27,13 +37,17 @@ def get_operations_overview (force_refresh :bool =False ):
         overview =_ops_service .run_reconciliation_pipeline (force_refresh =force_refresh )
         return overview .model_dump ()if hasattr (overview ,'model_dump')else overview .dict ()
     except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to generate operations overview: {str (e )}")
+        raise HTTPException (status_code =500 ,detail ="Failed to generate operations overview.")
     
 @router .get ("/supabase/health", tags =["Hospital Operations"])
-def check_supabase_health ():
-    """Checks all active connections and table schemas in Supabase PostgreSQL."""
+def check_supabase_health (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_SUPER_ADMIN ,sec .ROLE_HOSPITAL_ADMIN })),
+):
+    """Checks all active connections and table schemas in Supabase PostgreSQL (Admin only, redacted)."""
     try :
-        from disease_prediction .hospital_operations .supabase_client import SupabaseHospitalClient ,SUPABASE_HOST ,SUPABASE_PORT ,SUPABASE_USER ,SUPABASE_DBNAME 
+        from disease_prediction .hospital_operations .supabase_client import SupabaseHospitalClient ,SUPABASE_DBNAME 
+        if not SupabaseHospitalClient .is_configured ():
+            return {"status":"unconfigured","database":"Supabase PostgreSQL","configured":False }
         conn =SupabaseHospitalClient .get_connection ()
         cur =conn .cursor ()
         tables =['hospital_beds','patient_admissions','lab_order_to_result','billing_invoices','staff_users','his_admissions_discharges','bed_occupancy_manual','reconciliation_conflicts_audit']
@@ -42,64 +56,71 @@ def check_supabase_health ():
             try :
                 cur .execute (f"SELECT COUNT(*) FROM {t };")
                 table_counts [t ]=cur .fetchone ()[0 ]
-            except Exception as e :
-                table_counts [t ]=f"Error: {str (e )}"
+            except Exception :
+                table_counts [t ]="Error: query failed"
                 conn .rollback ()
         conn .close ()
         return {
             "status":"connected",
             "database":"Supabase PostgreSQL",
-            "host":SUPABASE_HOST ,
-            "port":SUPABASE_PORT ,
-            "dbname":SUPABASE_DBNAME ,
+            "configured":True ,
+            "dbname":SUPABASE_DBNAME or "configured",
             "table_counts":table_counts 
         }
-    except Exception as e :
+    except Exception :
         return {
             "status":"disconnected",
-            "error":str (e )
+            "error":"Database connection unavailable"
         }
 
 
 @router .get ("/quality")
-def get_data_quality_scorecard ():
+def get_data_quality_scorecard (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Returns transparent data quality score with mathematical penalty breakdown.
     """
     try :
         overview =_ops_service .run_reconciliation_pipeline ()
         return overview .data_quality .model_dump ()if hasattr (overview .data_quality ,'model_dump')else overview .data_quality .dict ()
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to retrieve data quality scorecard: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to retrieve data quality scorecard.")
 
 
 @router .get ("/sources")
-def get_data_sources_stats ():
+def get_data_sources_stats (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Returns intake statistics for HIS Admissions, Lab Turnaround, and Manual Bed Occupancy.
     """
     try :
         return _ops_service .get_sources_info ()
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to retrieve data source stats: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to retrieve data source stats.")
 
 
 @router .get ("/conflicts")
 def get_reconciliation_conflicts (
 category :Optional [str ]=Query (None ,description ="Filter by category"),
-severity :Optional [str ]=Query (None ,description ="Filter by severity (Critical, High, Medium, Low, Info)")
+severity :Optional [str ]=Query (None ,description ="Filter by severity (Critical, High, Medium, Low, Info)"),
+auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
 ):
     """
     Returns detected cross-source conflicts, applied reconciliation rules, and resolution statuses.
     """
     try :
         return _ops_service .get_conflicts_data (category =category ,severity =severity )
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to retrieve conflicts: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to retrieve conflicts.")
 
 
 @router .get ("/conflicts/{conflict_id}")
-def get_single_conflict_detail (conflict_id :str ):
+def get_single_conflict_detail (
+    conflict_id :str ,
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Returns deep inspection and 'Why is this different?' explanation for a specific discrepancy.
     """
@@ -110,25 +131,28 @@ def get_single_conflict_detail (conflict_id :str ):
         return conflict 
     except HTTPException :
         raise 
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to fetch conflict detail: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to fetch conflict detail.")
 
 
 @router .get ("/rules")
-def get_reconciliation_rules ():
+def get_reconciliation_rules (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Returns the deterministic reconciliation rules catalog ('How We Resolve Differences').
     """
     try :
         return _ops_service .get_rules_catalog ()
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to retrieve reconciliation rules: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to retrieve reconciliation rules.")
 
 
 @router .get ("/beds")
 def get_bed_capacity_metrics (
 warning_threshold :float =80.0 ,
-critical_threshold :float =90.0 
+critical_threshold :float =90.0 ,
+auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
 ):
     """
     Returns ward-by-ward bed availability, occupancy rates, and longitudinal trends.
@@ -153,82 +177,96 @@ critical_threshold :float =90.0
         except Exception :
             pass 
         return data 
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to retrieve bed metrics: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to retrieve bed metrics.")
 
 
 @router .get ("/patient-flow")
-def get_patient_flow_metrics ():
+def get_patient_flow_metrics (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Returns admissions, discharges, length of stay, and demographic distributions.
     """
     try :
         overview =_ops_service .run_reconciliation_pipeline ()
         return overview .patient_flow .model_dump ()if hasattr (overview .patient_flow ,'model_dump')else overview .patient_flow .dict ()
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to retrieve patient flow metrics: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to retrieve patient flow metrics.")
 
 
 @router .get ("/lab-performance")
-def get_lab_performance_metrics ():
+def get_lab_performance_metrics (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Returns diagnostic turnaround times by priority tier, test name, department, and active pending queue.
     """
     try :
         overview =_ops_service .run_reconciliation_pipeline ()
         return overview .lab_performance .model_dump ()if hasattr (overview .lab_performance ,'model_dump')else overview .lab_performance .dict ()
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to retrieve lab metrics: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to retrieve lab metrics.")
 
 
 @router .get ("/alerts")
-def get_operational_alerts ():
+def get_operational_alerts (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Returns active operational alerts sorted by severity.
     """
     try :
         overview =_ops_service .run_reconciliation_pipeline ()
         return [(a .model_dump ()if hasattr (a ,'model_dump')else a .dict ())for a in overview .top_alerts ]
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to retrieve alerts: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to retrieve alerts.")
 
 
 @router .get ("/data-quality")
-def get_data_quality_scorecard ():
+def get_data_quality_scorecard_alias (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Returns audit-grade Data Quality Score and transparent deduction methodology.
     """
     try :
         overview =_ops_service .run_reconciliation_pipeline ()
         return overview .data_quality .model_dump ()if hasattr (overview .data_quality ,'model_dump')else overview .data_quality .dict ()
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to retrieve data quality metrics: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to retrieve data quality metrics.")
 
 
 @router .get ("/comparison")
-def get_source_comparison ():
+def get_source_comparison (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Returns cross-source comparison matrix (HIS vs BED vs LAB).
     """
     try :
         return _ops_service .get_source_comparison_matrix ()
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to retrieve comparison matrix: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to retrieve comparison matrix.")
 
 
 @router .get ("/report/html",response_class =HTMLResponse )
-def get_daily_report_html ():
+def get_daily_report_html (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Generates a print-ready, high-resolution HTML daily operations report.
     """
     try :
         return _ops_service .get_daily_report_html ()
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to generate HTML report: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to generate HTML report.")
 
 
 @router .get ("/report/csv")
-def get_daily_report_csv ():
+def get_daily_report_csv (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Generates CSV export of reconciled operational metrics.
     """
@@ -239,34 +277,41 @@ def get_daily_report_csv ():
         media_type ="text/csv",
         headers ={"Content-Disposition":"attachment; filename=medlens_operations_report.csv"}
         )
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to generate CSV export: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to generate CSV export.")
 
 
 @router .get ("/ai-summary")
-def get_ai_operations_summary ():
+def get_ai_operations_summary (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Returns an executive AI brief summarizing reconciled facts with deterministic fallback.
     """
     try :
         return _ops_service .get_ai_summary ()
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to generate AI summary: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to generate AI summary.")
 
 
 @router .get ("/history")
-def get_operations_history (limit :int =20 ):
+def get_operations_history (
+    limit :int =20 ,
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """
     Returns operations reconciliation run history and metric audit trail.
     """
     try :
         return _ops_service .get_operations_history (limit =limit )
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to retrieve history: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to retrieve history.")
 
 
 @router .post ("/reconcile")
-def trigger_fresh_reconciliation ():
+def trigger_fresh_reconciliation (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_SUPER_ADMIN ,sec .ROLE_HOSPITAL_ADMIN })),
+):
     """
     Triggers an on-demand re-ingestion and reconciliation pass across all sources.
     """
@@ -277,69 +322,30 @@ def trigger_fresh_reconciliation ():
         "message":"Hospital Operations reconciliation pipeline completed successfully.",
         "overview":overview .dict ()
         }
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Reconciliation trigger failed: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Reconciliation trigger failed.")
 
 
 
 
 
-import json 
-import time 
-import hmac 
-import hashlib 
-import secrets 
 from disease_prediction .hospital_operations .supabase_client import SupabaseHospitalClient 
 from pydantic import BaseModel 
-from fastapi import Header ,Depends 
-
-JWT_SECRET_KEY =os .getenv ("JWT_SECRET_KEY","medlens-super-secret-key-vizag-medicover-2026-prod")
 
 def _generate_staff_token (payload :Dict [str ,Any ],expire_seconds :int =86400 )->str :
-    payload_copy =dict (payload )
-    payload_copy ['exp']=int (time .time ())+expire_seconds 
-    payload_json =json .dumps (payload_copy )
-    signature =hmac .new (JWT_SECRET_KEY .encode ('utf-8'),payload_json .encode ('utf-8'),hashlib .sha256 ).hexdigest ()
-    return f"{payload_json .encode ('utf-8').hex ()}.{signature }"
+    return sec .generate_signed_token (payload ,expire_seconds =expire_seconds )
 
 def get_staff_context (authorization :Optional [str ]=Header (None ))->Optional [Dict [str ,Any ]]:
-    if not authorization :
+    payload =sec .resolve_bearer_payload (authorization )
+    if not payload :
         return None 
-    token =authorization .replace ("Bearer ","").strip ()
-    try :
-        if not token or '.'not in token :
-            return None 
-        parts =token .split ('.')
-        if len (parts )!=2 :
-            return None 
-        payload_hex ,signature =parts 
-        payload_json =bytes .fromhex (payload_hex ).decode ('utf-8')
-        expected_sig =hmac .new (JWT_SECRET_KEY .encode ('utf-8'),payload_json .encode ('utf-8'),hashlib .sha256 ).hexdigest ()
-        if not secrets .compare_digest (signature ,expected_sig ):
-            return None 
-        payload =json .loads (payload_json )
-        if payload .get ('exp',0 )<int (time .time ()):
-            return None 
-        return payload 
-    except Exception :
+    role =sec .normalize_role (payload .get ("role"))
+    if role not in sec .CLINICAL_AND_OPS_ROLES :
         return None 
+    return payload 
 
 def require_staff_role (allowed_roles :List [str ]):
-    def dependency (auth :Optional [Dict [str ,Any ]]=Depends (get_staff_context ))->Dict [str ,Any ]:
-        if not auth or not auth .get ('staff_id'):
-            raise HTTPException (
-            status_code =401 ,
-            detail ="Authentication required: Please log in with your Staff Credentials."
-            )
-        role =str(auth .get ('role', '')).upper().replace(' ', '_')
-        allowed_upper =[r.upper().replace(' ', '_') for r in allowed_roles]
-        if role not in allowed_upper and role !='OPERATIONS_MANAGER':
-            raise HTTPException (
-            status_code =403 ,
-            detail =f"Access Denied: Role '{auth.get('role')}' does not have permission for this operation. Required: {', '.join (allowed_roles )}"
-            )
-        return auth 
-    return dependency 
+    return sec .require_roles (allowed_roles ) 
 
 
 class StaffLoginRequest (BaseModel ):
@@ -377,6 +383,24 @@ def staff_login (req :StaffLoginRequest ,request :Request ):
 
     staff =SupabaseHospitalClient .authenticate_staff (req .username ,req .password )
     if not staff :
+        try :
+            try :
+                from disease_prediction .api import database as db 
+            except ImportError :
+                import database as db 
+            local_user =db .authenticate_user (req .username .strip (),req .password )
+            if local_user :
+                staff ={
+                "staff_id":f"STAFF-{local_user ['username'].upper ()}",
+                "name":local_user .get ("full_name")or local_user ["username"],
+                "username":local_user ["username"],
+                "role":sec .normalize_role (local_user .get ("role","receptionist")),
+                "department":"Hospital Operations",
+                "hospital_id":local_user .get ("hospital_id","HOSP-DEFAULT"),
+                }
+        except Exception :
+            staff =None 
+    if not staff :
         if login_limiter :
             is_locked_ip ,lock_ip_time =login_limiter .record_failure (ip_key )
             is_locked_user ,lock_user_time =login_limiter .record_failure (user_key )
@@ -394,14 +418,16 @@ def staff_login (req :StaffLoginRequest ,request :Request ):
         login_limiter .record_success (user_key )
 
     raw_role =str(staff.get("role", "")).strip()
-    norm_role =raw_role.upper().replace(" ", "_")
+    norm_role =sec.normalize_role(raw_role)
     staff_dict =dict(staff)
     staff_dict["role"] =norm_role
 
     token =_generate_staff_token ({
     "sub":staff ["staff_id"],
     "staff_id":staff ["staff_id"],
+    "hospital_id":staff .get ("hospital_id","HOSP-DEFAULT"),
     "role":norm_role ,
+    "legacy_role":raw_role.upper().replace(" ", "_"),
     "name":staff ["name"],
     "department":staff .get ("department","")
     })
@@ -418,9 +444,15 @@ def get_current_staff (auth :Optional [Dict [str ,Any ]]=Depends (get_staff_cont
     """Returns profile information for the authenticated staff member."""
     if not auth :
         raise HTTPException (status_code =401 ,detail ="Not authenticated.")
-    staff =SupabaseHospitalClient .get_staff_by_id (auth ["staff_id"])
+    staff =SupabaseHospitalClient .get_staff_by_id (auth ["staff_id"])if SupabaseHospitalClient .is_configured ()else None 
     if not staff :
-        raise HTTPException (status_code =404 ,detail ="Staff account not found.")
+        staff ={
+        "staff_id":auth .get ("staff_id"),
+        "name":auth .get ("name",auth .get ("staff_id")),
+        "role":sec .normalize_role (auth .get ("role")),
+        "department":auth .get ("department","Hospital Operations"),
+        "hospital_id":auth .get ("hospital_id","HOSP-DEFAULT"),
+        }
     return {"status":"success","user":staff }
 
 
@@ -444,7 +476,10 @@ class PatientRegisterRequest (BaseModel ):
 
 
 @router .post ("/patients",tags =["Patient Management"])
-def register_patient_record (req :PatientRegisterRequest ):
+def register_patient_record (
+    req :PatientRegisterRequest ,
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_RECEPTIONIST ,sec .ROLE_DOCTOR ,sec .ROLE_NURSE ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
+):
     """Registers a new patient permanently in Supabase & SQLite."""
     try :
         data =req .model_dump ()
@@ -474,9 +509,10 @@ def register_patient_record (req :PatientRegisterRequest ):
             patient =dict (data )
 
 
-        active_pin =sqlite_res .get ("pin")or sqlite_res .get ("access_pin")or f"PIN-{data .get ('patient_id','1001').split ('-')[-1 ]}"
-        patient ["pin"]=active_pin 
-        patient ["access_pin"]=active_pin 
+        active_pin =sqlite_res .get ("pin")or sqlite_res .get ("access_pin")
+        if active_pin :
+            patient ["pin"]=active_pin 
+            patient ["access_pin"]=active_pin 
         patient ["patient_id"]=data .get ("patient_id",sqlite_res .get ("patient_id"))
 
         if sqlite_res .get ("appointment_id"):
@@ -490,7 +526,12 @@ def register_patient_record (req :PatientRegisterRequest ):
 
 
 @router .get ("/patients",tags =["Patient Management"])
-def list_patients (q :Optional [str ]=None ,query :Optional [str ]=None ,limit :int =50 ):
+def list_patients (
+    q :Optional [str ]=None ,
+    query :Optional [str ]=None ,
+    limit :int =50 ,
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_RECEPTIONIST ,sec .ROLE_DOCTOR ,sec .ROLE_NURSE ,sec .ROLE_LAB_TECH ,sec .ROLE_PHARMACIST ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
+):
     """Lists & searches persistent patients from Supabase and registered directory."""
     try :
         search_query =q or query 
@@ -581,7 +622,8 @@ class PatientAdmissionRequest (BaseModel ):
 def get_supabase_bed_inventory (
 bed_type :Optional [str ]=Query (None ,description ="Filter by tier: General, AC, Premium"),
 ward_name :Optional [str ]=Query (None ,description ="Filter by ward"),
-status :Optional [str ]=Query (None ,description ="Filter by status: Available, Occupied, Maintenance")
+status :Optional [str ]=Query (None ,description ="Filter by status: Available, Occupied, Maintenance"),
+auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
 ):
     """Returns live bed inventory from Supabase categorized by General, AC, and Premium tiers."""
     try :
@@ -592,7 +634,9 @@ status :Optional [str ]=Query (None ,description ="Filter by status: Available, 
 
 
 @router .get ("/beds/tiers")
-def get_supabase_bed_tiers ():
+def get_supabase_bed_tiers (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """Returns 3-tier occupancy and pricing summary for General, AC, and Premium beds from Supabase."""
     try :
         return SupabaseHospitalClient .get_bed_tiers_summary ()
@@ -606,7 +650,11 @@ class BedStatusUpdateRequest (BaseModel ):
 
 
 @router .post ("/beds/{bed_id}/status")
-def update_bed_status_endpoint (bed_id :str ,req :BedStatusUpdateRequest ):
+def update_bed_status_endpoint (
+    bed_id :str ,
+    req :BedStatusUpdateRequest ,
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_NURSE ,sec .ROLE_RECEPTIONIST ,sec .ROLE_DOCTOR ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
+):
     """Updates bed status directly in Supabase (e.g., Available, Occupied, Needs Cleaning)."""
     try :
         updated =SupabaseHospitalClient .update_bed_status (bed_id ,req .status ,req .current_patient_id )
@@ -621,7 +669,10 @@ def update_bed_status_endpoint (bed_id :str ,req :BedStatusUpdateRequest ):
 
 @router .post ("/admissions")
 
-def create_patient_admission_entry (req :PatientAdmissionRequest ):
+def create_patient_admission_entry (
+    req :PatientAdmissionRequest ,
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_RECEPTIONIST ,sec .ROLE_DOCTOR ,sec .ROLE_NURSE ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
+):
     """
     Admits a patient in Supabase with insurance information, bed tier preference, and allocates a bed.
     Enforces Bed Quota validation.
@@ -659,7 +710,8 @@ def create_patient_admission_entry (req :PatientAdmissionRequest ):
 @router .get ("/admissions")
 def list_supabase_admissions (
 status :Optional [str ]=Query (None ,description ="Filter by status: Active, Discharged, Transferred"),
-limit :int =50 
+limit :int =50 ,
+auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
 ):
     """Lists recent patient admissions and insurance records from Supabase."""
     try :
@@ -670,7 +722,10 @@ limit :int =50
 
 
 @router .post ("/admissions/{admission_id}/discharge")
-def discharge_admitted_patient (admission_id :str ):
+def discharge_admitted_patient (
+    admission_id :str ,
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_NURSE ,sec .ROLE_RECEPTIONIST ,sec .ROLE_DOCTOR ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
+):
     """Discharges a patient and marks their assigned bed as Available in Supabase."""
     try :
         res =SupabaseHospitalClient .discharge_patient (admission_id )
@@ -679,12 +734,8 @@ def discharge_admitted_patient (admission_id :str ):
         return res 
     except HTTPException :
         raise 
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to discharge patient: {str (e )}")
-    except HTTPException :
-        raise 
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to discharge patient: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Failed to discharge patient.")
 
 
 
@@ -693,7 +744,8 @@ def discharge_admitted_patient (admission_id :str ):
 @router .get ("/lab/orders")
 def get_supabase_lab_orders (
 status :Optional [str ]=Query (None ,description ="Filter: Pending, Completed, Delayed"),
-limit :int =50 
+limit :int =50 ,
+auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_LAB_TECH ,sec .ROLE_DOCTOR ,sec .ROLE_NURSE ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
 ):
     """Lists lab orders from Supabase."""
     try :
@@ -709,7 +761,11 @@ class LabResultUpdateRequest (BaseModel ):
 
 
 @router .post ("/lab/orders/{order_id}/result")
-def complete_lab_order (order_id :str ,req :Optional [LabResultUpdateRequest ]=None ):
+def complete_lab_order (
+    order_id :str ,
+    req :Optional [LabResultUpdateRequest ]=None ,
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_LAB_TECH ,sec .ROLE_DOCTOR ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
+):
     """Marks a laboratory test order as Completed in Supabase and recalculates TAT."""
     try :
         is_delayed =req .is_delayed if req else None 
@@ -761,7 +817,10 @@ WARD_AMENITY_RATES ={
 
 
 @router .post ("/billing/calculate")
-def calculate_patient_inpatient_bill (req :BillGenerateRequest ):
+def calculate_patient_inpatient_bill (
+    req :BillGenerateRequest ,
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_RECEPTIONIST ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN ,sec .ROLE_DOCTOR })),
+):
     """
     Calculates detailed itemized billing invoice for an inpatient.
     Includes bed tier, stay duration, doctor visits, ward amenities (linen/food), custom extras, and insurance deductions.
@@ -848,7 +907,10 @@ def calculate_patient_inpatient_bill (req :BillGenerateRequest ):
 
 
 @router .post ("/billing/save")
-def save_inpatient_billing_invoice (invoice_data :Dict [str ,Any ]):
+def save_inpatient_billing_invoice (
+    invoice_data :Dict [str ,Any ],
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_RECEPTIONIST ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
+):
     """Persists a calculated inpatient invoice directly in Supabase."""
     try :
         res =SupabaseHospitalClient .save_billing_invoice (invoice_data )
@@ -858,7 +920,11 @@ def save_inpatient_billing_invoice (invoice_data :Dict [str ,Any ]):
 
 
 @router .get ("/billing/invoices")
-def list_inpatient_billing_invoices (patient_id :Optional [str ]=Query (None ),limit :int =50 ):
+def list_inpatient_billing_invoices (
+    patient_id :Optional [str ]=Query (None ),
+    limit :int =50 ,
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_RECEPTIONIST ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN ,sec .ROLE_DOCTOR ,sec .ROLE_PHARMACIST })),
+):
     """Lists persistent inpatient billing invoices from Supabase."""
     try :
         invoices =SupabaseHospitalClient .list_billing_invoices (patient_id =patient_id ,limit =limit )
@@ -875,7 +941,10 @@ class MarkPaidRequest (BaseModel ):
 
 
 @router .post ("/billing/mark-paid")
-def mark_bill_as_paid (req :MarkPaidRequest ):
+def mark_bill_as_paid (
+    req :MarkPaidRequest ,
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_RECEPTIONIST ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
+):
     """
     Marks a patient bill as PAID.
     1. Discharges the patient (frees the bed) if still Active.
@@ -917,13 +986,18 @@ def mark_bill_as_paid (req :MarkPaidRequest ):
 
 
 @router .get ("/billing/amenity-rates")
-def get_ward_amenity_rates ():
+def get_ward_amenity_rates (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
     """Returns daily amenity charge rates per bed tier for ward monetization display."""
     return WARD_AMENITY_RATES 
 
 
 @router .get ("/patient-location")
-def get_patient_location (q :str =Query (...,description ="Patient name or Patient ID")):
+def get_patient_location (
+    q :str =Query (...,description ="Patient name or Patient ID"),
+    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_RECEPTIONIST ,sec .ROLE_DOCTOR ,sec .ROLE_NURSE ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
+):
     """
     Tracks exact patient location across the hospital.
     Returns: Active (ward + bed), Outpatient (appointment), or Discharged (with bill info).
@@ -1083,8 +1157,72 @@ def get_patient_location (q :str =Query (...,description ="Patient name or Patie
         result ["message"]=f"No patient found matching '{q }'"
         return result 
 
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Patient location search failed: {str (e )}")
+    except Exception :
+        raise HTTPException (status_code =500 ,detail ="Patient location search failed.")
+
+
+@router .get ("/analytics",tags =["Hospital Analytics"])
+def get_real_hospital_analytics (
+    auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
+):
+    """
+    Computes live empty-state-safe operational analytics strictly from SQLite & PostgreSQL
+    records (never fabricated numbers).
+    """
+    import disease_prediction .api .database as db 
+    conn =db .get_db_connection ()
+    cur =conn .cursor ()
+    try :
+        cur .execute ("SELECT COUNT(*) AS c FROM patients")
+        total_patients =int (cur .fetchone ()["c"])
+
+        cur .execute ("SELECT COALESCE(status, 'Scheduled') AS st, COUNT(*) AS c FROM patient_appointments GROUP BY status")
+        appt_by_status ={r ["st"]:int (r ["c"])for r in cur .fetchall ()}
+
+        cur .execute ("SELECT COALESCE(department, 'General Medicine') AS dept, COUNT(*) AS c FROM patient_appointments GROUP BY department")
+        dept_volume =[{"department":r ["dept"],"appointments":int (r ["c"])}for r in cur .fetchall ()]
+
+        cur .execute ("SELECT COALESCE(verification_state, 'Pending review') AS st, COUNT(*) AS c FROM lab_reports GROUP BY verification_state")
+        reports_by_ver ={r ["st"]:int (r ["c"])for r in cur .fetchall ()}
+
+        cur .execute ("SELECT COUNT(*) AS c FROM patient_prescriptions")
+        prescriptions_count =int (cur .fetchone ()["c"])
+    finally :
+        conn .close ()
+
+    bed_summary ={"configured":SupabaseHospitalClient .is_configured (),"total_beds":0 ,"occupied_beds":0 ,"occupancy_pct":0.0 }
+    if SupabaseHospitalClient .is_configured ():
+        try :
+            beds =SupabaseHospitalClient .get_bed_inventory ()
+            tot =len (beds )
+            occ =sum (1 for b in beds if b .get ("status")=="Occupied")
+            bed_summary ={
+                "configured":True ,
+                "total_beds":tot ,
+                "occupied_beds":occ ,
+                "available_beds":max (0 ,tot -occ ),
+                "occupancy_pct":round ((occ /tot )*100.0 ,1 )if tot >0 else 0.0 ,
+            }
+        except Exception :
+            pass 
+
+    total_appts =sum (appt_by_status .values ())
+    cancelled_appts =appt_by_status .get ("Cancelled",0 )+appt_by_status .get ("cancelled",0 )
+
+    return {
+        "has_data":(total_patients >0 or total_appts >0 ),
+        "empty_state_message":None if (total_patients >0 or total_appts >0 )else "No hospital patient or appointment records available yet.",
+        "patient_volume":{
+            "registered_patients":total_patients ,
+            "total_appointments":total_appts ,
+            "appointments_by_status":appt_by_status ,
+            "cancellation_rate_pct":round ((cancelled_appts /total_appts )*100.0 ,1 )if total_appts >0 else 0.0 ,
+            "prescriptions_issued":prescriptions_count ,
+        },
+        "department_utilization":dept_volume ,
+        "bed_occupancy":bed_summary ,
+        "verification_workload":reports_by_ver ,
+    }
 
 
 

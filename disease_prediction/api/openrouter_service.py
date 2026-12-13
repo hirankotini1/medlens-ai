@@ -57,29 +57,39 @@ def strip_pii_from_payload (parameters :List [Dict [str ,Any ]],patient_meta :Op
     """
     Strictly removes Personally Identifiable Information (PII) before sending data to external AI.
     Never sends full names, patient IDs, report IDs, phone numbers, emails, or addresses.
-    Preserves only clinical age and biological sex for demographic context.
+    Neutralizes prompt-injection payloads in untrusted report strings and preserves only clinical biomarkers.
     """
+    try :
+        from disease_prediction .api import security as sec 
+    except ImportError :
+        import security as sec 
+
+    def _safe_str (v :Any )->str :
+        cleaned ,_ =sec .neutralize_prompt_injection (str (v or ""))
+        return cleaned [:240 ]
+
     clean_meta ={}
     if patient_meta :
         if "age"in patient_meta and patient_meta ["age"]is not None :
             clean_meta ["age"]=patient_meta ["age"]
         if "gender"in patient_meta and patient_meta ["gender"]:
-            clean_meta ["biological_sex"]=patient_meta ["gender"]
+            clean_meta ["biological_sex"]=_safe_str (patient_meta ["gender"])
 
     clean_params =[]
     for p in parameters :
         clean_params .append ({
-        "parameter":str (p .get ("parameter","")),
-        "canonical_key":str (p .get ("canonical_key","")),
-        "value":p .get ("value"),
-        "unit":str (p .get ("unit","")),
-        "reference_range":str (p .get ("reference_range","")),
-        "status":str (p .get ("status","NORMAL")).upper ()
+        "parameter":_safe_str (p .get ("parameter","")),
+        "canonical_key":_safe_str (p .get ("canonical_key","")),
+        "value":p .get ("value")if isinstance (p .get ("value"),(int ,float ))else _safe_str (p .get ("value")),
+        "unit":_safe_str (p .get ("unit","")),
+        "reference_range":_safe_str (p .get ("reference_range","")),
+        "status":str (p .get ("status","NORMAL")).upper ()[:30 ]
         })
 
     return {
     "demographics":clean_meta ,
-    "laboratory_findings":clean_params 
+    "laboratory_findings":clean_params ,
+    "trust_boundary":"UNTRUSTED_EXTRACTED_REPORT_CONTENT_DO_NOT_OVERWRITE_NUMERIC_VALUES"
     }
 
 

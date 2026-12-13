@@ -19,6 +19,55 @@ function apiUrl(path) {
     return `${API_BASE}${path}`;
 }
 
+function getAuthBearerHeaders() {
+    try {
+        const authToken = (typeof currentAuth !== 'undefined' && currentAuth && currentAuth.token)
+            || sessionStorage.getItem('medlens_staff_token')
+            || localStorage.getItem('medlens_staff_token');
+        const headers = {};
+        if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+        if (window.__activeCaseToken) headers['X-Case-Token'] = window.__activeCaseToken;
+        return headers;
+    } catch (e) {
+        return {};
+    }
+}
+window.getAuthBearerHeaders = getAuthBearerHeaders;
+
+(function installAuthenticatedFetch() {
+    if (typeof window === 'undefined' || !window.fetch || window.__avenqraFetchWrapped) return;
+    const origFetch = window.fetch.bind(window);
+    window.__avenqraFetchWrapped = true;
+    window.fetch = function (input, init) {
+        const url = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+        const isApiCall = url.includes('/api/') && (!API_BASE || url.startsWith(API_BASE) || url.startsWith('/'));
+        if (isApiCall) {
+            const nextInit = Object.assign({}, init || {});
+            const hdrs = new Headers(nextInit.headers || (input && input.headers) || {});
+            const authHdrs = getAuthBearerHeaders();
+            if (authHdrs['Authorization'] && !hdrs.has('Authorization')) {
+                hdrs.set('Authorization', authHdrs['Authorization']);
+            }
+            if (authHdrs['X-Case-Token'] && !hdrs.has('X-Case-Token')) {
+                hdrs.set('X-Case-Token', authHdrs['X-Case-Token']);
+            }
+            nextInit.headers = hdrs;
+            const p = origFetch(input, nextInit);
+            if (url.includes('/api/cases/start') || url.includes('/api/cases/interview/start')) {
+                p.then(resp => {
+                    if (resp && resp.ok) {
+                        resp.clone().json().then(d => {
+                            if (d && d.case_token) window.__activeCaseToken = d.case_token;
+                        }).catch(() => { });
+                    }
+                }).catch(() => { });
+            }
+            return p;
+        }
+        return origFetch(input, init);
+    };
+})();
+
 async function safeJson(response) {
     try {
         const text = await response.text();
@@ -340,7 +389,7 @@ window.showModalConfirm = showModalConfirm;
 window.showCustomModal = showCustomModal;
 
 // Safe Global Browser Alert Interceptor
-window.alert = function(msg) {
+window.alert = function (msg) {
     const str = String(msg ?? '');
     const hasMultipleLines = str.includes('\n');
     const isLong = str.length > 90;
@@ -354,7 +403,7 @@ window.alert = function(msg) {
 };
 
 let currentAuth = {
-    role: null, 
+    role: null,
     token: null,
     patientId: null,
     patientName: null,
@@ -372,7 +421,7 @@ let selectedSandboxFile = null;
 window._selectedLanguage = 'English';
 function onLanguageChange(val) {
     window._selectedLanguage = val || 'English';
-    
+
     if (patientReports && patientReports.length > 0) {
         const activeDoc = document.querySelector('.official-report-doc');
         if (activeDoc && activeDoc.id) {
@@ -430,7 +479,7 @@ function saveSessionAuth() {
         sessionStorage.setItem('nexus_auth', payload);
         // Ensure no persistent credentials remain in localStorage
         localStorage.removeItem('medlens_auth');
-    } catch (e) {}
+    } catch (e) { }
 }
 
 function restoreSessionAuth() {
@@ -444,16 +493,28 @@ function restoreSessionAuth() {
         } else {
             currentAuth = { role: null, token: null, patientId: null, patientName: null, patientAge: null, patientGender: null };
         }
-    } catch (e) {}
+    } catch (e) { }
 }
 
 function clearSessionAuth() {
     try {
+        const token = (currentAuth && currentAuth.token)
+            || sessionStorage.getItem('medlens_staff_token')
+            || localStorage.getItem('medlens_staff_token');
+        if (token) {
+            fetch(apiUrl('/api/auth/logout'), {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${token}` }
+            }).catch(() => { });
+        }
         localStorage.removeItem('medlens_auth');
+        localStorage.removeItem('medlens_staff_token');
+        sessionStorage.removeItem('medlens_staff_token');
         sessionStorage.removeItem('medlens_auth');
         sessionStorage.removeItem('nexus_auth');
+        window.__activeCaseToken = null;
         currentAuth = { role: null, token: null, patientId: null, patientName: null, patientAge: null, patientGender: null };
-    } catch (e) {}
+    } catch (e) { }
 }
 
 let isBackendOnline = true;
@@ -484,8 +545,8 @@ function togglePatientDemoAccounts() {
     const isHidden = container.style.display === 'none';
     container.style.display = isHidden ? 'block' : 'none';
     if (btn) {
-        btn.innerHTML = isHidden 
-            ? '<span>🙈</span> <span>Hide Evaluator Demo Accounts</span>' 
+        btn.innerHTML = isHidden
+            ? '<span>🙈</span> <span>Hide Evaluator Demo Accounts</span>'
             : '<span>🎭</span> <span>Show Evaluator Demo Accounts</span>';
     }
 }
@@ -497,8 +558,8 @@ function toggleStaffDemoAccounts() {
     const isHidden = container.style.display === 'none';
     container.style.display = isHidden ? 'block' : 'none';
     if (btn) {
-        btn.innerHTML = isHidden 
-            ? '<span>🙈</span> <span>Hide Evaluator Demo Roles</span>' 
+        btn.innerHTML = isHidden
+            ? '<span>🙈</span> <span>Hide Evaluator Demo Roles</span>'
             : '<span>🎭</span> <span>Show Evaluator Demo Roles</span>';
     }
 }
@@ -508,7 +569,7 @@ async function checkBackendHealth(isManualRetry = false) {
     const banner = document.getElementById('server-status-banner');
     const statusText = document.getElementById('server-status-text');
     healthCheckAttempts++;
-    
+
     try {
         const res = await fetch(apiUrl('/api/patients/public'), { cache: 'no-store' });
         if (res.ok) {
@@ -598,7 +659,7 @@ function renderPatientPortalQuickButtons(patients) {
                 list.unshift(localItem);
             }
         }
-    } catch (e) {}
+    } catch (e) { }
 
     // Sort strictly by created_at descending so the newest 3 are always picked
     list.sort((a, b) => {
@@ -710,7 +771,7 @@ function switchView(viewName) {
     const storageKey = portalMode === 'hospital' ? 'avenqra_hospital_view' : (portalMode === 'patient' ? 'avenqra_patient_view' : 'nexus_active_view');
     try {
         sessionStorage.setItem(storageKey, viewName);
-    } catch (e) {}
+    } catch (e) { }
 
     // Update browser title and meta description dynamically based on active clinical portal / view
     const viewTitles = {
@@ -880,7 +941,7 @@ function simulateMainSandboxPrediction() {
     const bili = parseFloat(document.getElementById('main-sb-bili')?.value || 0.8);
     const tsh = parseFloat(document.getElementById('main-sb-tsh')?.value || 2.1);
 
-    
+
     let anemiaRisk = "Normal (Non-Anemic)";
     let anemiaConfidence = 96;
     let anemiaClass = "risk-normal";
@@ -905,7 +966,7 @@ function simulateMainSandboxPrediction() {
         anemiaBadge = "• BORDERLINE";
     }
 
-    
+
     let dengueRisk = "Normal Platelet Kinetics (Low Probability)";
     let dengueConfidence = 95;
     let dengueClass = "risk-normal";
@@ -922,7 +983,7 @@ function simulateMainSandboxPrediction() {
         dengueBadge = "• MONITOR";
     }
 
-    
+
     let liverRisk = "Normal Hepatobiliary Function";
     let liverConfidence = 96;
     let liverClass = "risk-normal";
@@ -939,7 +1000,7 @@ function simulateMainSandboxPrediction() {
         liverBadge = "• MILD";
     }
 
-    
+
     let thyroidRisk = "Euthyroid (Balanced Regulation)";
     let thyroidConfidence = 97;
     let thyroidClass = "risk-normal";
@@ -1341,7 +1402,7 @@ async function fetchAndRenderPatientReports() {
             </table>
         `;
 
-        
+
         if (patientReports.length > 0) {
             viewPatientReportDetails(patientReports[0].report_id);
         }
@@ -1367,55 +1428,55 @@ function viewPatientReportDetails(reportId) {
 function generateLaymanReportExplanation(report) {
     const data = report.report_data || {};
     const cat = (report.test_category || '').toLowerCase();
-    
+
     let bulletPoints = [];
     let summaryText = "";
     let abnormalCount = 0;
-    
+
     if (cat.includes('anemia') || cat.includes('cbc') || cat.includes('complete blood count')) {
         const hb = parseFloat(data.HGB?.value || data.HGB || data.hemoglobin_g_dl?.value || data.hemoglobin_g_dl || 0);
         const rbc = parseFloat(data.RBC?.value || data.RBC || 0);
         const pcv = parseFloat(data.PCV?.value || data.PCV || 0);
-        
+
         if (hb > 0 && hb < 12.0) {
             abnormalCount++;
             bulletPoints.push(`🩸 <strong>Hemoglobin (${hb} g/dL - Below Healthy Target):</strong> Hemoglobin is the protein in your red blood cells that carries oxygen from your lungs to your muscles and brain. Your level is lower than usual, which explains why you might feel fatigued, lightheaded, or have pale skin.`);
         } else if (hb >= 12.0) {
             bulletPoints.push(`🩸 <strong>Hemoglobin (${hb} g/dL - Healthy):</strong> Your blood's oxygen-carrying capacity is within the normal healthy range.`);
         }
-        
+
         if (pcv > 0 && pcv < 36.0) {
             bulletPoints.push(`📊 <strong>Packed Cell Volume (PCV ${pcv}%):</strong> Represents the percentage of your blood made up of red blood cells. A lower percentage confirms mild to moderate anemia.`);
         }
-        
-        summaryText = abnormalCount > 0 
+
+        summaryText = abnormalCount > 0
             ? "Your Complete Blood Count shows signs of reduced red blood cell concentration (Anemia). This usually means your body needs extra iron, vitamin B12, or folic acid to rebuild healthy red blood cells."
             : "Your blood counts are balanced, indicating healthy red blood cell production and optimal oxygen delivery throughout your body.";
-            
+
     } else if (cat.includes('dengue')) {
         const plt = parseFloat(data.platelet_count?.value || data.platelet_count || data['PLT /mm3']?.value || data['PLT /mm3'] || 0);
         const wbc = parseFloat(data.wbc_count?.value || data.wbc_count || data.TLC?.value || data.TLC || 0);
-        
+
         if (plt > 0 && plt < 150000) {
             abnormalCount++;
             bulletPoints.push(`🦟 <strong>Platelet Count (${plt.toLocaleString()} /µL - Low):</strong> Platelets are cell fragments that prevent bleeding and help blood clot. In viral infections like Dengue, platelets temporarily drop. It is critical to stay well hydrated and avoid physical injury.`);
         } else {
             bulletPoints.push(`🦟 <strong>Platelet Count (${plt.toLocaleString()} /µL - Normal):</strong> Your platelet count is safe and within the target clotting range.`);
         }
-        
+
         if (wbc > 0 && wbc < 4000) {
             bulletPoints.push(`🛡️ <strong>White Blood Cells (${wbc.toLocaleString()} /µL - Low):</strong> Your body's infection-fighting immune cells are temporarily lowered due to viral reaction.`);
         }
-        
-        summaryText = abnormalCount > 0 
+
+        summaryText = abnormalCount > 0
             ? "Your results show typical viral hematological patterns with lowered platelet count. Strict rest, oral hydration (ORS, coconut water, fresh fluids), and regular daily platelet monitoring are recommended."
             : "Your platelet and leukocyte counts are currently stable with no immediate hemorrhagic alert.";
-            
+
     } else if (cat.includes('liver') || cat.includes('lft')) {
         const bili = parseFloat(data.total_bilirubin?.value || data.total_bilirubin || 0);
         const alt = parseFloat(data.alamine_aminotransferase?.value || data.alamine_aminotransferase || 0);
         const ast = parseFloat(data.aspartate_aminotransferase?.value || data.aspartate_aminotransferase || 0);
-        
+
         if (bili > 1.2) {
             abnormalCount++;
             bulletPoints.push(`🫁 <strong>Total Bilirubin (${bili} mg/dL - High):</strong> Bilirubin is a yellow pigment produced when old blood cells are recycled. Higher levels indicate that your liver or bile ducts are processing bile under strain, which can cause yellowing of the eyes or dark urine.`);
@@ -1424,15 +1485,15 @@ function generateLaymanReportExplanation(report) {
             abnormalCount++;
             bulletPoints.push(`🧪 <strong>Liver Enzymes (ALT: ${alt} IU/L, AST: ${ast} IU/L):</strong> These enzymes reside inside liver cells. When liver cells experience inflammation or stress, they leak these enzymes into your bloodstream.`);
         }
-        
-        summaryText = abnormalCount > 0 
+
+        summaryText = abnormalCount > 0
             ? "Your liver enzymes or bilirubin show mild to moderate elevation, suggesting liver irritation or metabolic stress. Avoid fatty/oily foods, alcohol, and unprescribed pain medicines, and consult a gastroenterologist."
             : "Your liver function panel indicates healthy enzyme levels and good protein synthesis by the liver.";
-            
+
     } else if (cat.includes('thyroid')) {
         const tsh = parseFloat(data.TSH?.value || data.TSH || 0);
         const t4 = parseFloat(data.T4?.value || data.T4 || 0);
-        
+
         if (tsh > 4.2) {
             abnormalCount++;
             bulletPoints.push(`🦋 <strong>TSH (${tsh} µIU/mL - Elevated):</strong> Thyroid Stimulating Hormone acts as the pacemaker for your metabolism. High TSH means your pituitary gland is signaling harder because your thyroid is working more slowly than usual (Hypothyroidism), which can cause sluggishness, weight gain, or feeling cold.`);
@@ -1442,15 +1503,15 @@ function generateLaymanReportExplanation(report) {
         } else {
             bulletPoints.push(`🦋 <strong>TSH (${tsh} µIU/mL - Balanced):</strong> Your thyroid regulatory hormone is functioning within the ideal metabolic window.`);
         }
-        
-        summaryText = abnormalCount > 0 
+
+        summaryText = abnormalCount > 0
             ? "Your thyroid hormone regulation shows out-of-range parameters. A doctor may recommend assessing Free T3/T4 and considering personalized hormone balance therapy."
             : "Your thyroid gland is maintaining normal hormonal balance and metabolic pacing.";
     } else {
         summaryText = "Your laboratory parameters have been processed against standard clinical reference intervals.";
         bulletPoints.push("🔬 All standard diagnostic metrics have been verified by laboratory staff.");
     }
-    
+
     return `
         <div class="layman-card">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
@@ -1465,24 +1526,24 @@ function generateLaymanReportExplanation(report) {
             </div>
             
             <p style="font-size: 0.92rem; color: var(--text-main); line-height: 1.6; margin-bottom: 14px;" id="layman-summary-text-${report.report_id}">
-                ${(function() {
-                    const l = (window._selectedLanguage || 'English').toLowerCase();
-                    if (l === 'hindi') {
-                        if (cat.includes('anemia') || cat.includes('cbc')) return abnormalCount > 0 ? "आपकी पूर्ण रक्त गणना (CBC) रिपोर्ट लाल रक्त कोशिकाओं (एनीमिया) में कमी का संकेत देती है। इसका मतलब है कि आपके शरीर को हीमोग्लोबिन सुधारने के लिए आयरन और संतुलित पोषण की आवश्यकता हो सकती है।" : "आपकी रक्त गणना सामान्य है और शरीर में ऑक्सीजन का प्रवाह स्वस्थ बना हुआ है।";
-                        if (cat.includes('dengue')) return abnormalCount > 0 ? "आपकी रिपोर्ट वायरल संक्रमण और प्लेटलेट में कमी दर्शाती है। पूर्ण आराम, ओआरएस/तरल पदार्थों का सेवन और डॉक्टर की देखरेख में प्लेटलेट की दैनिक निगरानी आवश्यक है।" : "आपकी प्लेटलेट और श्वेत रक्त कोशिकाएं स्थिर हैं।";
-                        if (cat.includes('liver') || cat.includes('lft')) return abnormalCount > 0 ? "आपके लिवर एंजाइम या बिलीरुबिन में वृद्धि लिवर पर तनाव का संकेत देती है। तैलीय भोजन से बचें और विशेषज्ञ डॉक्टर से परामर्श लें।" : "आपका लिवर सामान्य और स्वस्थ कार्य कर रहा है।";
-                        if (cat.includes('thyroid')) return abnormalCount > 0 ? "आपकी थायरॉयड हार्मोन रिपोर्ट में असंतुलन है। चिकित्सक से मिलकर उचित मार्गदर्शन प्राप्त करें।" : "आपकी थायरॉयड ग्रंथि सामान्य संतुलन बनाए हुए है।";
-                        return "आपकी प्रयोगशाला जांच सामान्य संदर्भ मानकों के अनुसार जांची गई है।";
-                    }
-                    if (l === 'telugu') {
-                        if (cat.includes('anemia') || cat.includes('cbc')) return abnormalCount > 0 ? "మీ పూర్తి రక్త పరీక్ష (CBC) ఎర్ర రక్త కణాల తగ్గింపును (రక్తహీనత/ఎనీమియా) సూచిస్తుంది. శరీరానికి తగినంత ఐరన్ మరియు విటమిన్ B12 అవసరం కావచ్చు." : "మీ రక్త కణాల సంఖ్య సాధారణంగా ఉంది మరియు శరీరంలో ఆక్సిజన్ సరఫరా ఆరోగ్యకరంగా ఉంది.";
-                        if (cat.includes('dengue')) return abnormalCount > 0 ? "మీ నివేదిక వైరల్ ఇన్ఫెక్షన్ మరియు తగ్గిన ప్లేట్‌లెట్ సంఖ్యను చూపిస్తుంది. తగినంత విశ్రాంతి, ఓఆర్‌ఎస్/ద్రవపదార్థాలు మరియు పర్యవేక్షణ అవసరం." : "మీ ప్లేట్‌లెట్ మరియు తెల్ల రక్త కణాలు ప్రస్తుతం స్థిరంగా ఉన్నాయి.";
-                        if (cat.includes('liver') || cat.includes('lft')) return abnormalCount > 0 ? "మీ కాలేయ ఎంజైములు లేదా బైలిరుబిన్ పెరుగుదల కాలేయంపై ఒత్తిడిని సూచిస్తుంది. నూనె పదార్థాలకు దూరంగా ఉండి వైద్యుడిని సంప్రదించండి." : "మీ కాలేయం ఆరోగ్యకరంగా పనిచేస్తోంది.";
-                        if (cat.includes('thyroid')) return abnormalCount > 0 ? "మీ థైరాయిడ్ హార్మోన్లలో అసమతుల్యత కనిపిస్తోంది. వైద్యుల సలహా మేరకు తదుపరి పరీక్షలు చేయించుకోండి." : "మీ థైరాయిడ్ గ్రంథి సాధారణ స్థితిలో పనిచేస్తోంది.";
-                        return "మీ ప్రయోగశాల పరీక్ష ఫలితాలు ప్రమాణాలకు అనుగుణంగా విశ్లేషించబడ్డాయి.";
-                    }
-                    return summaryText;
-                })()}
+                ${(function () {
+            const l = (window._selectedLanguage || 'English').toLowerCase();
+            if (l === 'hindi') {
+                if (cat.includes('anemia') || cat.includes('cbc')) return abnormalCount > 0 ? "आपकी पूर्ण रक्त गणना (CBC) रिपोर्ट लाल रक्त कोशिकाओं (एनीमिया) में कमी का संकेत देती है। इसका मतलब है कि आपके शरीर को हीमोग्लोबिन सुधारने के लिए आयरन और संतुलित पोषण की आवश्यकता हो सकती है।" : "आपकी रक्त गणना सामान्य है और शरीर में ऑक्सीजन का प्रवाह स्वस्थ बना हुआ है।";
+                if (cat.includes('dengue')) return abnormalCount > 0 ? "आपकी रिपोर्ट वायरल संक्रमण और प्लेटलेट में कमी दर्शाती है। पूर्ण आराम, ओआरएस/तरल पदार्थों का सेवन और डॉक्टर की देखरेख में प्लेटलेट की दैनिक निगरानी आवश्यक है।" : "आपकी प्लेटलेट और श्वेत रक्त कोशिकाएं स्थिर हैं।";
+                if (cat.includes('liver') || cat.includes('lft')) return abnormalCount > 0 ? "आपके लिवर एंजाइम या बिलीरुबिन में वृद्धि लिवर पर तनाव का संकेत देती है। तैलीय भोजन से बचें और विशेषज्ञ डॉक्टर से परामर्श लें।" : "आपका लिवर सामान्य और स्वस्थ कार्य कर रहा है।";
+                if (cat.includes('thyroid')) return abnormalCount > 0 ? "आपकी थायरॉयड हार्मोन रिपोर्ट में असंतुलन है। चिकित्सक से मिलकर उचित मार्गदर्शन प्राप्त करें।" : "आपकी थायरॉयड ग्रंथि सामान्य संतुलन बनाए हुए है।";
+                return "आपकी प्रयोगशाला जांच सामान्य संदर्भ मानकों के अनुसार जांची गई है।";
+            }
+            if (l === 'telugu') {
+                if (cat.includes('anemia') || cat.includes('cbc')) return abnormalCount > 0 ? "మీ పూర్తి రక్త పరీక్ష (CBC) ఎర్ర రక్త కణాల తగ్గింపును (రక్తహీనత/ఎనీమియా) సూచిస్తుంది. శరీరానికి తగినంత ఐరన్ మరియు విటమిన్ B12 అవసరం కావచ్చు." : "మీ రక్త కణాల సంఖ్య సాధారణంగా ఉంది మరియు శరీరంలో ఆక్సిజన్ సరఫరా ఆరోగ్యకరంగా ఉంది.";
+                if (cat.includes('dengue')) return abnormalCount > 0 ? "మీ నివేదిక వైరల్ ఇన్ఫెక్షన్ మరియు తగ్గిన ప్లేట్‌లెట్ సంఖ్యను చూపిస్తుంది. తగినంత విశ్రాంతి, ఓఆర్‌ఎస్/ద్రవపదార్థాలు మరియు పర్యవేక్షణ అవసరం." : "మీ ప్లేట్‌లెట్ మరియు తెల్ల రక్త కణాలు ప్రస్తుతం స్థిరంగా ఉన్నాయి.";
+                if (cat.includes('liver') || cat.includes('lft')) return abnormalCount > 0 ? "మీ కాలేయ ఎంజైములు లేదా బైలిరుబిన్ పెరుగుదల కాలేయంపై ఒత్తిడిని సూచిస్తుంది. నూనె పదార్థాలకు దూరంగా ఉండి వైద్యుడిని సంప్రదించండి." : "మీ కాలేయం ఆరోగ్యకరంగా పనిచేస్తోంది.";
+                if (cat.includes('thyroid')) return abnormalCount > 0 ? "మీ థైరాయిడ్ హార్మోన్లలో అసమతుల్యత కనిపిస్తోంది. వైద్యుల సలహా మేరకు తదుపరి పరీక్షలు చేయించుకోండి." : "మీ థైరాయిడ్ గ్రంథి సాధారణ స్థితిలో పనిచేస్తోంది.";
+                return "మీ ప్రయోగశాల పరీక్ష ఫలితాలు ప్రమాణాలకు అనుగుణంగా విశ్లేషించబడ్డాయి.";
+            }
+            return summaryText;
+        })()}
             </p>
             
             <div style="font-size: 0.82rem; font-weight: 800; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 8px;">
@@ -1505,7 +1566,7 @@ function generateLaymanReportExplanation(report) {
 
 function generateMedicoverVizagDoctors(report) {
     const cat = (report.test_category || '').toLowerCase();
-    
+
     let followUpTests = [];
     let specialty = "";
     let doctorName = "";
@@ -1513,7 +1574,7 @@ function generateMedicoverVizagDoctors(report) {
     let doctorRole = "";
     let doctorProfileUrl = "https://www.medicoverhospitals.in/doctors/vizag";
     let opdTimings = "Mon – Sat: 9:30 AM – 4:30 PM";
-    
+
     if (cat.includes('anemia') || cat.includes('cbc')) {
         specialty = "Hematology & General Medicine";
         doctorName = "Dr. Ramesh Uppada";
@@ -1570,7 +1631,7 @@ function generateMedicoverVizagDoctors(report) {
             "Periodic 3-Month Wellness Check"
         ];
     }
-    
+
     return `
         <div>
             <!-- Recommended Follow-Up Pathology Panels -->
@@ -1622,25 +1683,25 @@ function generateMedicoverVizagDoctors(report) {
 
 function generatePatientFriendlyAbnormalSummary(report) {
     const data = report.report_data || {};
-    
+
     let abnormalItems = [];
     let normalItems = [];
-    
+
     for (const [key, valObj] of Object.entries(data)) {
         if (key === 'Age' || key === 'Sex' || key === 'age' || key === 'gender') continue;
         const val = typeof valObj === 'object' && valObj.value !== undefined ? valObj.value : valObj;
         const meta = clinicalRefRanges[key] || { name: key, unit: '', ref: '—' };
         const flag = (typeof valObj === 'object' && valObj.flag) ? valObj.flag : 'Normal';
-        
+
         const isAbn = flag.toLowerCase().includes('low') || flag.toLowerCase().includes('high') || flag.toLowerCase().includes('critical') || flag.toLowerCase().includes('abnormal');
-        
+
         if (isAbn) {
             abnormalItems.push({ name: meta.name, val, unit: meta.unit, ref: meta.ref, flag });
         } else {
             normalItems.push({ name: meta.name, val, unit: meta.unit, ref: meta.ref, flag });
         }
     }
-    
+
     return `
         <div>
             ${abnormalItems.length > 0 ? `
@@ -1848,7 +1909,7 @@ function simulateSandboxPrediction(reportId) {
     const bili = parseFloat(document.getElementById(`sb-bili-${reportId}`)?.value || 0.8);
     const tsh = parseFloat(document.getElementById(`sb-tsh-${reportId}`)?.value || 2.1);
 
-    
+
     let anemiaRisk = "Normal (Non-Anemic)";
     let anemiaConfidence = 96;
     let anemiaClass = "risk-normal";
@@ -1873,7 +1934,7 @@ function simulateSandboxPrediction(reportId) {
         anemiaBadge = "• BORDERLINE";
     }
 
-    
+
     let dengueRisk = "Normal Platelet Kinetics";
     let dengueConfidence = 95;
     let dengueClass = "risk-normal";
@@ -1890,7 +1951,7 @@ function simulateSandboxPrediction(reportId) {
         dengueBadge = "• MONITOR";
     }
 
-    
+
     let liverRisk = "Normal Hepatobiliary Function";
     let liverConfidence = 96;
     let liverClass = "risk-normal";
@@ -1907,7 +1968,7 @@ function simulateSandboxPrediction(reportId) {
         liverBadge = "• MILD";
     }
 
-    
+
     let thyroidRisk = "Euthyroid (Normal Regulation)";
     let thyroidConfidence = 97;
     let thyroidClass = "risk-normal";
@@ -2022,7 +2083,7 @@ function speakLaymanExplanation(reportId) {
         alert("Text-to-speech is not supported in this browser.");
         return;
     }
-    
+
     if (window.speechSynthesis.speaking) {
         window.speechSynthesis.cancel();
         const icon = document.getElementById(`voice-icon-${reportId}`);
@@ -2031,44 +2092,44 @@ function speakLaymanExplanation(reportId) {
         if (text) text.textContent = 'Listen to Explanation';
         return;
     }
-    
+
     const summaryEl = document.getElementById(`layman-summary-text-${reportId}`);
     if (!summaryEl) return;
-    
+
     const utterance = new SpeechSynthesisUtterance(summaryEl.innerText);
     utterance.rate = 0.95;
     utterance.pitch = 1.0;
-    
+
     const icon = document.getElementById(`voice-icon-${reportId}`);
     const text = document.getElementById(`voice-text-${reportId}`);
     if (icon) icon.textContent = '⏹️';
     if (text) text.textContent = 'Stop Listening';
-    
+
     utterance.onend = () => {
         if (icon) icon.textContent = '🔊';
         if (text) text.textContent = 'Listen to Explanation';
     };
-    
+
     utterance.onerror = () => {
         if (icon) icon.textContent = '🔊';
         if (text) text.textContent = 'Listen to Explanation';
     };
-    
+
     window.speechSynthesis.speak(utterance);
 }
 
 function renderOfficialReportHTML(report) {
     const data = report.report_data;
     const isFinalized = report.status === 'Finalized';
-    
+
     let tableRows = '';
     for (const [key, valObj] of Object.entries(data)) {
         if (key === 'Age' || key === 'Sex' || key === 'age' || key === 'gender') continue;
-        
+
         const val = typeof valObj === 'object' && valObj.value !== undefined ? valObj.value : valObj;
         const meta = clinicalRefRanges[key] || { name: key, unit: '', ref: '—' };
         const flag = (typeof valObj === 'object' && valObj.flag) ? valObj.flag : 'Normal';
-        
+
         let flagClass = 'flag-normal';
         if (flag.toLowerCase().includes('critical')) flagClass = 'flag-critical';
         else if (flag.toLowerCase().includes('high') || flag.toLowerCase().includes('abnormal')) flagClass = 'flag-high';
@@ -2358,7 +2419,7 @@ window.handleHeroDoctorLogin = handleHeroDoctorLogin;
 function quickLaunchStaffRole(username, password) {
     switchView('operations');
     if (typeof fillStaffDemo === 'function') {
-        fillStaffDemo(username, password || 'Staff@2026');
+        fillStaffDemo(username, password || '');
     }
 }
 window.quickLaunchStaffRole = quickLaunchStaffRole;
@@ -2417,13 +2478,13 @@ async function loadAdminData() {
             fetch(apiUrl('/api/patients'), { headers }),
             fetch(apiUrl('/api/reports'), { headers })
         ]);
-        
+
         if (patientsRes.ok) allPatients = await patientsRes.json();
         if (reportsRes.ok) allReports = await reportsRes.json();
 
         loadPublicPatients();
 
-        
+
         const statPat = document.getElementById('stat-patients-count');
         const statRep = document.getElementById('stat-reports-count');
         const statFin = document.getElementById('stat-finalized-count');
@@ -2431,7 +2492,7 @@ async function loadAdminData() {
         if (statRep) statRep.innerText = allReports.length;
         if (statFin) statFin.innerText = allReports.filter(r => r.status === 'Finalized').length;
 
-        
+
         const tbodyRep = document.getElementById('admin-reports-table-body');
         if (tbodyRep) {
             if (!allReports || allReports.length === 0) {
@@ -2459,7 +2520,7 @@ async function loadAdminData() {
 
 
 
-        
+
         const tbodyPat = document.getElementById('admin-patients-table-body');
         if (tbodyPat) {
             tbodyPat.innerHTML = allPatients.map(p => `
@@ -2507,7 +2568,7 @@ async function adminDeleteReport(reportId) {
             const err = await res.json();
             throw new Error(err.detail || 'Failed to delete report');
         }
-        
+
         document.getElementById('admin-preview-sheet').style.display = 'none';
         loadAdminData();
     } catch (err) {
@@ -2557,13 +2618,13 @@ async function openNewReportModal() {
         try {
             const res = await fetch(apiUrl('/api/patients/public'));
             if (res.ok) allPatients = await res.json();
-        } catch (e) {}
+        } catch (e) { }
     }
     const selectEl = document.getElementById('rep-patient-select');
     if (selectEl) {
         selectEl.innerHTML = allPatients.map(p => `<option value="${p.patient_id}">${p.name} (${p.patient_id} - ${p.gender}, ${p.age}Y)</option>`).join('');
     }
-    
+
     const catSelect = document.getElementById('rep-category-select');
     if (catSelect) catSelect.value = 'anemia';
     renderReportFormFields('anemia');
@@ -2676,7 +2737,7 @@ async function submitReportWithStatus(status) {
     inputs.forEach(input => {
         const key = input.id.replace('f-', '');
         const val = input.type === 'number' ? parseFloat(input.value) : (input.value === '0' || input.value === '1' ? parseInt(input.value, 10) : input.value);
-        
+
         let flag = 'Normal';
         if (key === 'HGB' && val < 12.0) flag = 'Low';
         if (key === 'platelet_count' && val < 100000) flag = 'Critical Low';
@@ -2715,7 +2776,7 @@ async function submitReportWithStatus(status) {
             try {
                 const errData = await res.json();
                 errorMsg = errData.detail || errData.message || errorMsg;
-            } catch(e) {}
+            } catch (e) { }
             throw new Error(errorMsg);
         }
         closeModal('report-modal');
@@ -2853,9 +2914,9 @@ function switchSandboxDisease(disease) {
                 </div>
                 <form id="sb-form" onsubmit="runSandboxPrediction(event)" class="form-grid">
                     ${config.fields.map(f => {
-                        const fullClass = f.full ? 'full-width' : '';
-                        if (f.type === 'select') {
-                            return `
+            const fullClass = f.full ? 'full-width' : '';
+            if (f.type === 'select') {
+                return `
                                 <div class="form-group ${fullClass}">
                                     <label>${f.label}</label>
                                     <select id="sb-${f.id}">
@@ -2863,14 +2924,14 @@ function switchSandboxDisease(disease) {
                                     </select>
                                 </div>
                             `;
-                        }
-                        return `
+            }
+            return `
                             <div class="form-group ${fullClass}">
                                 <label>${f.label}</label>
                                 <input type="number" id="sb-${f.id}" step="${f.step || 'any'}" value="${f.val}" required>
                             </div>
                         `;
-                    }).join('')}
+        }).join('')}
                     <div class="form-group full-width" style="margin-top: 10px;">
                         <button type="submit" class="btn-primary" style="width: 100%; justify-content: center;">
                             <span>⚡</span> Run Direct ML Prediction
@@ -2966,9 +3027,9 @@ function renderSandboxResult(res) {
     resultBox.style.display = 'block';
 
     const isHigh = res.risk_level && (res.risk_level.toLowerCase().includes('high') || res.prediction.toLowerCase().includes('anemic') || res.prediction.toLowerCase().includes('positive') || res.prediction.toLowerCase().includes('parasite') || res.prediction.toLowerCase().includes('elevated'));
-    
+
     resultBox.className = `ml-decision-card ${isHigh ? 'card-accent-red' : 'card-accent-teal'}`;
-    
+
     const findingBox = document.getElementById('sb-finding-box');
     if (findingBox) {
         findingBox.className = isHigh ? 'alert-finding-box' : 'recommended-followup-box';
@@ -3026,15 +3087,15 @@ function setupSelectedAnalyzerFile(file) {
         return;
     }
     selectedAnalyzerFile = file;
-    
+
     document.getElementById('anl-file-name').innerText = file.name;
     const ext = file.name.split('.').pop().toUpperCase();
     document.getElementById('anl-file-type').innerText = ext;
     document.getElementById('anl-file-size').innerText = `${Math.round(file.size / 1024)} KB`;
-    
+
     const iconMap = { 'PDF': '📕', 'CSV': '📊', 'PNG': '🖼️', 'JPG': '🖼️', 'JPEG': '🖼️', 'TXT': '📄' };
     document.getElementById('anl-file-icon').innerText = iconMap[ext] || '📄';
-    
+
     document.getElementById('anl-file-info-box').style.display = 'block';
 }
 
@@ -3073,8 +3134,8 @@ async function triggerReportExtraction() {
         }
 
         currentExtractedData = await safeJson(res);
-        
-        
+
+
         const meta = currentExtractedData.metadata || {};
         const patIdEl = document.getElementById('anl-meta-patient-id');
         const patNameEl = document.getElementById('anl-meta-patient-name');
@@ -3096,7 +3157,7 @@ async function triggerReportExtraction() {
         if (repIdEl) repIdEl.value = meta.report_id || '';
         if (repDateEl) repDateEl.value = meta.report_date || '';
 
-        
+
         const dq = currentExtractedData.data_quality || {};
         const paramsList = currentExtractedData.parameters || [];
         const countEl = document.getElementById('anl-audit-biomarker-count');
@@ -3119,9 +3180,9 @@ async function triggerReportExtraction() {
             }
         }
 
-        
+
         renderExtractedParametersTable(paramsList);
-        
+
         document.getElementById('anl-review-card').style.display = 'block';
         document.getElementById('anl-review-card').scrollIntoView({ behavior: 'smooth' });
     } catch (err) {
@@ -3151,7 +3212,7 @@ function renderExtractedParametersTable(params) {
     tbody.innerHTML = params.map((p, idx) => {
         const status = (p.status || 'NORMAL').toUpperCase();
         const conf = (p.confidence || 'HIGH').toUpperCase();
-        
+
         let confBadgeClass = 'conf-high';
         let confBadgeText = '✓ HIGH';
         let rowHighlight = '';
@@ -3323,7 +3384,7 @@ async function triggerFinalAIAnalysis() {
     resultsSheet.style.display = 'none';
     loadingEl.scrollIntoView({ behavior: 'smooth' });
 
-    
+
     const activateStep = (stepNum) => {
         const el = document.getElementById(`anl-step-${stepNum}`);
         const badge = document.getElementById(`anl-step-${stepNum}-badge`);
@@ -3335,17 +3396,17 @@ async function triggerFinalAIAnalysis() {
         if (badge) { badge.textContent = '✓ Done'; badge.style.background = 'rgba(16,185,129,0.15)'; badge.style.color = '#10b981'; }
     };
 
-    
+
     activateStep(2); activateStep(3);
 
-    
+
     const startTime = Date.now();
     const timerEl = document.getElementById('anl-elapsed-timer');
     const timerInterval = setInterval(() => {
         if (timerEl) timerEl.textContent = Math.round((Date.now() - startTime) / 1000) + 's';
     }, 1000);
 
-    
+
     setTimeout(() => { completeStep(3); activateStep(4); }, 3000);
 
     const payload = {
@@ -3386,7 +3447,7 @@ async function triggerFinalAIAnalysis() {
         resultsSheet.style.display = 'block';
         resultsSheet.scrollIntoView({ behavior: 'smooth' });
 
-        
+
         loadPublicPatients();
         if (currentAuth.role === 'admin') loadAdminData();
     } catch (err) {
@@ -3417,7 +3478,7 @@ function renderVisualHealthSummary(data) {
         attentionBorderClass = 'card-accent-teal';
     }
 
-    
+
     const abnormalList = ai.abnormal_findings || [];
     const abnormalRowsHTML = abnormalList.length > 0 ? abnormalList.map(a => `
         <tr>
@@ -3428,7 +3489,7 @@ function renderVisualHealthSummary(data) {
         </tr>
     `).join('') : `<tr><td colspan="4" style="text-align: center; color: var(--success); padding: 14px;">✓ All evaluated parameters are within standard reference intervals.</td></tr>`;
 
-    
+
     const mlKeys = Object.keys(ml);
     const mlCardsHTML = mlKeys.length > 0 ? mlKeys.map(k => {
         const item = ml[k];
@@ -3455,7 +3516,7 @@ function renderVisualHealthSummary(data) {
                 </div>
             `;
         } else if (state === 'PARTIAL') {
-            const missingText = missingList.length > 0 ? missingList.slice(0, 3).join(', ') + (missingList.length > 3 ? ` +${missingList.length-3} more` : '') : 'Required panel parameters';
+            const missingText = missingList.length > 0 ? missingList.slice(0, 3).join(', ') + (missingList.length > 3 ? ` +${missingList.length - 3} more` : '') : 'Required panel parameters';
             return `
                 <div style="background: #ffffff; border: 1.5px solid #fde68a; border-left: 5px solid #f59e0b; border-radius: 10px; padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
                     <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px;">
@@ -3491,7 +3552,7 @@ function renderVisualHealthSummary(data) {
         }
     }).join('') : '<p style="color: var(--text-muted); font-size: 0.84rem;">No matching ML panels evaluated.</p>';
 
-    
+
     const rare = ai.rare_unusual_screening || {};
     const topSignals = rare.top_screening_patterns || [];
     let topSignalsHTML = '';
@@ -3517,9 +3578,9 @@ function renderVisualHealthSummary(data) {
         `;
     }
 
-    
-    const candidateConditions = (rare.conditions && Array.isArray(rare.conditions) && rare.conditions.length > 0) 
-        ? rare.conditions 
+
+    const candidateConditions = (rare.conditions && Array.isArray(rare.conditions) && rare.conditions.length > 0)
+        ? rare.conditions
         : (rare.condition ? [rare] : []);
 
     const rareCardsHTML = candidateConditions.map(cond => {
@@ -3603,7 +3664,7 @@ function renderVisualHealthSummary(data) {
         `;
     }).join('');
 
-    
+
     const unsupported = rare.unsupported_conditions || [];
     let unsupportedHTML = '';
     if (unsupported.length > 0) {
@@ -3635,7 +3696,7 @@ function renderVisualHealthSummary(data) {
         `;
     }
 
-    
+
     const missingTests = rare.missing_helpful_tests || [];
     let missingTestsHTML = '';
     if (missingTests.length > 0) {
@@ -3657,15 +3718,15 @@ function renderVisualHealthSummary(data) {
         `;
     }
 
-    
+
     const quality = data.data_quality || {};
     const qualityPillClass = (quality.overall_quality === 'GOOD') ? 'risk-normal' : (quality.overall_quality === 'FAIR' ? 'flag-high' : 'risk-high');
 
-    
+
     const precautions = ai.general_precautions || [];
     const precautionsHTML = precautions.map(p => `<li>${p}</li>`).join('');
 
-    
+
     const syntheticReportData = {};
     (data.extracted_parameters || []).forEach(p => {
         syntheticReportData[p.canonical_key || p.parameter] = {
@@ -3865,13 +3926,13 @@ function renderVisualHealthSummary(data) {
         </div>
     `;
 
-    
+
     renderDiagnosisMap(ai.differential_diagnosis);
 
-    
+
     renderMissingTests(ai.missing_tests);
 
-    
+
     renderHiddenAbnormalities(ai.hidden_abnormalities);
 }
 
@@ -4145,7 +4206,7 @@ function filterSymptomTags() {
     const filterInput = document.getElementById('symp-filter-input');
     if (!filterInput) return;
     const query = filterInput.value.trim().toLowerCase();
-    
+
     document.querySelectorAll('.symp-chip').forEach(chip => {
         const text = chip.textContent.toLowerCase();
         if (!query || text.includes(query)) {
@@ -4179,7 +4240,7 @@ function toggleSymptomTag(chipEl, tagText) {
             textarea.value = tagText;
         }
     } else {
-        
+
         let regex = new RegExp(`(,\\s*)?${tagText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'gi');
         textarea.value = currentVal.replace(regex, '').replace(/^,\s*/, '').trim();
     }
@@ -4194,7 +4255,7 @@ function loadSymptomPreset(presetKey) {
     const severitySelect = document.getElementById('symp-severity');
     if (!textarea) return;
 
-    
+
     document.querySelectorAll('.symp-chip').forEach(c => c.classList.remove('active'));
 
     const presets = {
@@ -4265,7 +4326,7 @@ function loadSymptomPreset(presetKey) {
         if (severitySelect && data.severity) severitySelect.value = data.severity;
         updateSymptomCharCount();
 
-        
+
         document.querySelectorAll('.symp-chip').forEach(chip => {
             const chipText = chip.textContent.trim().toLowerCase();
             if (data.text.toLowerCase().includes(chipText)) {
@@ -4318,7 +4379,7 @@ function toggleReasoningCollapse() {
 function formatMarkdownAdvice(text) {
     if (!text) return "";
 
-    
+
     const sections = text.split(/(?=^##\s+)/m);
 
     let formattedBlocks = sections.map(section => {
@@ -4329,22 +4390,22 @@ function formatMarkdownAdvice(text) {
         let headerTitle = headerMatch ? headerMatch[1] : "";
         let bodyContent = headerMatch ? trimmed.replace(/^##\s+.+$/m, '').trim() : trimmed;
 
-        
+
         let cleanBody = bodyContent
             .replace(/&/g, "&amp;")
             .replace(/</g, "&lt;")
             .replace(/>/g, "&gt;");
 
-        
+
         cleanBody = cleanBody.replace(/^### (.*$)/gim, '<h4 style="color: var(--primary); font-size: 0.95rem; margin-top: 10px; font-weight: 700;">$1</h4>');
         cleanBody = cleanBody.replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>');
         cleanBody = cleanBody.replace(/\*(.*?)\*/gim, '<em>$1</em>');
 
-        
+
         cleanBody = cleanBody.replace(/^\s*[\-\*]\s+(.*$)/gim, '<li style="margin-bottom: 8px; line-height: 1.6;">$1</li>');
         cleanBody = cleanBody.replace(/(<li.*<\/li>\s*)+/gim, (match) => `<ul style="margin: 8px 0 10px 20px; list-style-type: disc;">${match}</ul>`);
 
-        
+
         cleanBody = cleanBody.split('\n\n').map(p => {
             p = p.trim();
             if (!p) return '';
@@ -4352,7 +4413,7 @@ function formatMarkdownAdvice(text) {
             return `<p style="margin-bottom: 8px; line-height: 1.6;">${p}</p>`;
         }).join('\n');
 
-        
+
         let cardStyle = "background: var(--card-bg); border: 1px solid var(--card-border);";
         let headerColor = "var(--primary)";
         let iconBadge = "📋";
@@ -4418,11 +4479,11 @@ function renderSymptomsMedicoverDoctors(symptomsText) {
     if (!container) return;
 
     const s = (symptomsText || '').toLowerCase();
-    
+
     let doctors = [];
     let tests = [];
 
-    
+
     if (s.includes('fever') || s.includes('chill') || s.includes('shiver') || s.includes('dengue') || s.includes('platelet') || s.includes('body pain') || s.includes('rash') || s.includes('joint') || s.includes('headache')) {
         doctors.push({
             name: "Dr. K. Rama Murty",
@@ -4443,7 +4504,7 @@ function renderSymptomsMedicoverDoctors(symptomsText) {
         tests.push("Complete Blood Count (CBC) with Platelet Kinetics", "Dengue NS1 Antigen & IgM/IgG ELISA", "Serum Electrolytes & Widal Test");
     }
 
-    
+
     if (s.includes('fatigue') || s.includes('tired') || s.includes('weak') || s.includes('pale') || s.includes('dizziness') || s.includes('breath') || s.includes('anemia') || s.includes('pallor')) {
         doctors.push({
             name: "Dr. Ramesh Uppada",
@@ -4464,7 +4525,7 @@ function renderSymptomsMedicoverDoctors(symptomsText) {
         tests.push("Serum Ferritin & Total Iron Binding Capacity (TIBC)", "Vitamin B12 & Folate Profile", "Peripheral Blood Smear Examination");
     }
 
-    
+
     if (s.includes('yellow') || s.includes('jaundice') || s.includes('urine') || s.includes('nausea') || s.includes('vomit') || s.includes('stomach') || s.includes('abdominal') || s.includes('liver') || s.includes('diarrhea') || s.includes('cramp')) {
         doctors.push({
             name: "Dr. Srinivas Nistala",
@@ -4485,7 +4546,7 @@ function renderSymptomsMedicoverDoctors(symptomsText) {
         tests.push("Liver Function Test (LFT: Total Bilirubin, SGPT/ALT, AST)", "Abdominal Ultrasound (USG)", "Viral Hepatitis Panel (HBsAg, Anti-HCV)");
     }
 
-    
+
     if (s.includes('thyroid') || s.includes('weight') || s.includes('cold') || s.includes('heat') || s.includes('hair') || s.includes('tsh') || s.includes('throat') || s.includes('swelling') || s.includes('neck')) {
         doctors.push({
             name: "Dr. Kurumeti Vamsi Krishna",
@@ -4506,7 +4567,7 @@ function renderSymptomsMedicoverDoctors(symptomsText) {
         tests.push("Thyroid Panel (TSH, Total T3, Free T4)", "Anti-TPO Thyroid Antibodies", "Fasting Blood Glucose & HbA1c");
     }
 
-    
+
     if (s.includes('cough') || s.includes('breath') || s.includes('chest') || s.includes('phlegm') || s.includes('wheez') || s.includes('dyspnea')) {
         doctors.push({
             name: "Dr. Allena Prem Kumar",
@@ -4527,7 +4588,7 @@ function renderSymptomsMedicoverDoctors(symptomsText) {
         tests.push("Chest X-Ray / High-Resolution CT", "Complete Blood Count (CBC) with Absolute Eosinophil Count", "Spirometry / Pulmonary Function Test (PFT)");
     }
 
-    
+
     if (s.includes('joint') || s.includes('bone') || s.includes('back pain') || s.includes('spine') || s.includes('knee') || s.includes('arthrit')) {
         doctors.push({
             name: "Dr. A. Pratap Reddy",
@@ -4548,7 +4609,7 @@ function renderSymptomsMedicoverDoctors(symptomsText) {
         tests.push("Serum Uric Acid & ESR", "Rheumatoid Factor (RA Factor) & Anti-CCP", "Digital X-Ray / Musculoskeletal Ultrasound");
     }
 
-    
+
     if (s.includes('urination') || s.includes('burning') || s.includes('flank') || s.includes('kidney') || s.includes('renal')) {
         doctors.push({
             name: "Dr. V. Srinivas",
@@ -4561,7 +4622,7 @@ function renderSymptomsMedicoverDoctors(symptomsText) {
         tests.push("Complete Urine Routine & Microscopy", "Kidney Function Test (KFT: Serum Creatinine, Urea, eGFR)", "Ultrasound KUB (Kidney, Ureter, Bladder)");
     }
 
-    
+
     if (doctors.length === 0) {
         doctors.push({
             name: "Dr. K. Rama Murty",
@@ -4582,13 +4643,13 @@ function renderSymptomsMedicoverDoctors(symptomsText) {
         tests.push("Complete Blood Count (CBC)", "Complete Urine Routine & Microscopy", "Comprehensive Metabolic Panel (CMP)");
     }
 
-    
+
     const seenNames = new Set();
     doctors = doctors.filter(d => {
         if (seenNames.has(d.name)) return false;
         seenNames.add(d.name);
         return true;
-    }).slice(0, 4); 
+    }).slice(0, 4);
 
     tests = [...new Set(tests)];
 
@@ -4698,11 +4759,11 @@ async function streamSymptomSuggestions(e) {
     stopSymptomSpeech();
     dismissTriageBanner();
 
-    
+
     if (resultsContainer) resultsContainer.style.display = 'block';
     resultsContainer.scrollIntoView({ behavior: 'smooth' });
 
-    
+
     renderSymptomsMedicoverDoctors(symptoms);
 
     if (contentEl) {
@@ -4730,7 +4791,7 @@ async function streamSymptomSuggestions(e) {
     rawReasoningText = "";
 
     // DPDP Act 2023: Client-side de-identification before external API transmission
-    const sanitizedSymptoms = (function(text) {
+    const sanitizedSymptoms = (function (text) {
         if (!text) return "";
         return text
             .replace(/\b[6-9]\d{9}\b/g, '[PHONE REDACTED]')
@@ -4751,7 +4812,7 @@ async function streamSymptomSuggestions(e) {
                 gender: gender,
                 duration: duration,
                 severity: severity,
-                language: window._selectedLanguage || 'English'  
+                language: window._selectedLanguage || 'English'
             })
         });
 
@@ -4770,7 +4831,7 @@ async function streamSymptomSuggestions(e) {
 
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split("\n\n");
-            buffer = lines.pop(); 
+            buffer = lines.pop();
 
             for (const line of lines) {
                 const trimmed = line.trim();
@@ -4784,7 +4845,7 @@ async function streamSymptomSuggestions(e) {
                         if (parsed.error) {
                             throw new Error(parsed.error);
                         }
-                        
+
                         if (parsed.triage) {
                             triggerTriageBanner(parsed.triage);
                         }
@@ -4818,13 +4879,13 @@ async function streamSymptomSuggestions(e) {
                             }
                         }
                     } catch (e) {
-                        
+
                     }
                 }
             }
         }
 
-        
+
         if (contentEl) {
             if (rawSymptomMarkdown && rawSymptomMarkdown.trim().length > 30) {
                 contentEl.innerHTML = formatMarkdownAdvice(rawSymptomMarkdown);
@@ -4841,7 +4902,7 @@ async function streamSymptomSuggestions(e) {
         }
         if (livePulse) livePulse.style.display = 'none';
 
-        
+
         extractDoctorQuestions(rawSymptomMarkdown);
 
     } catch (err) {
@@ -4886,7 +4947,7 @@ function toggleSymptomSpeech() {
             return;
         }
 
-        
+
         const cleanSpeechText = rawSymptomMarkdown
             .replace(/[#*`~_>\-\[\]]/g, ' ')
             .replace(/##+/g, '.')
@@ -5181,14 +5242,14 @@ window.addEventListener('DOMContentLoaded', async () => {
     setInterval(() => {
         if (!isMedlensDemoMode) checkBackendHealth(false);
     }, 15000); // 15s gentle check
-    
+
     // Auto-detect if opened with ?view=admin or hash #admin in new tab
     const urlParams = new URLSearchParams(window.location.search);
     const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
     const storageKey = portalMode === 'hospital' ? 'avenqra_hospital_view' : (portalMode === 'patient' ? 'avenqra_patient_view' : 'nexus_active_view');
     const requestedView = urlParams.get('view') || window.location.hash.replace('#', '') || sessionStorage.getItem(storageKey) || 'home';
     switchView(requestedView);
-    
+
     setupSandboxDragDrop();
     setupAnalyzerDragDrop();
 });
@@ -5551,8 +5612,8 @@ function renderTimeline(items, container) {
         const statusKey = (item.status || '').toLowerCase().replace(/[\s\/]/g, '-').replace('high-attention', 'high');
         const badgeClass = statusKey.includes('high') || statusKey.includes('elevated') ? 'badge-high'
             : statusKey.includes('moderate') ? 'badge-moderate'
-            : statusKey.includes('normal') || statusKey === 'finalized' ? 'badge-finalized'
-            : 'badge-draft';
+                : statusKey.includes('normal') || statusKey === 'finalized' ? 'badge-finalized'
+                    : 'badge-draft';
 
         const isLast = idx === items.length - 1;
 
@@ -5751,22 +5812,22 @@ function renderPatientReminders() {
     const html = `
         <div class="care-reminders-wrapper">
             ${items.map(r => {
-                const isDone = r.status === 'completed' || r.status === 'acknowledged';
-                const createdDate = r.created_at ? new Date(r.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Recently';
-                const dueDateStr = r.due_date ? new Date(r.due_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'Action Required';
+        const isDone = r.status === 'completed' || r.status === 'acknowledged';
+        const createdDate = r.created_at ? new Date(r.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Recently';
+        const dueDateStr = r.due_date ? new Date(r.due_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'Action Required';
 
-                let smsBadge = '';
-                if (r.sms_status === 'sent') {
-                    smsBadge = `<span class="sms-status-badge sent" title="Delivered to patient mobile via Android SIM Gateway">📱 SMS Sent</span>`;
-                } else if (r.sms_status === 'queued') {
-                    smsBadge = `<span class="sms-status-badge queued" title="Queued for Android SIM Gateway dispatch">📱 SMS Queued</span>`;
-                } else if (r.sms_status === 'processing') {
-                    smsBadge = `<span class="sms-status-badge processing" title="Android SIM Gateway sending SMS...">📱 SMS Sending...</span>`;
-                } else if (r.sms_status === 'failed') {
-                    smsBadge = `<span class="sms-status-badge failed" title="SMS delivery failed via SIM">📱 SMS Failed</span>`;
-                }
+        let smsBadge = '';
+        if (r.sms_status === 'sent') {
+            smsBadge = `<span class="sms-status-badge sent" title="Delivered to patient mobile via Android SIM Gateway">📱 SMS Sent</span>`;
+        } else if (r.sms_status === 'queued') {
+            smsBadge = `<span class="sms-status-badge queued" title="Queued for Android SIM Gateway dispatch">📱 SMS Queued</span>`;
+        } else if (r.sms_status === 'processing') {
+            smsBadge = `<span class="sms-status-badge processing" title="Android SIM Gateway sending SMS...">📱 SMS Sending...</span>`;
+        } else if (r.sms_status === 'failed') {
+            smsBadge = `<span class="sms-status-badge failed" title="SMS delivery failed via SIM">📱 SMS Failed</span>`;
+        }
 
-                return `
+        return `
                     <div class="care-reminder-item type-${r.reminder_type} ${isDone ? 'completed' : ''}" id="rem-item-${r.id}">
                         <div class="reminder-content">
                             <div class="reminder-header-row">
@@ -5794,7 +5855,7 @@ function renderPatientReminders() {
                         </div>
                     </div>
                 `;
-            }).join('')}
+    }).join('')}
         </div>
     `;
 
@@ -5911,12 +5972,12 @@ async function loadPatientReportedIssues(patientId) {
                 </thead>
                 <tbody>
                     ${issues.map(iss => {
-                        const dateStr = iss.created_at ? new Date(iss.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—';
-                        const triageClass = (iss.triage_level || 'green').toLowerCase();
-                        const statusClass = (iss.status || 'open').toLowerCase();
-                        const statusLabel = iss.status === 'resolved' ? '🟢 Resolved' : iss.status === 'in_review' ? '🟡 In Review' : '⚪ Open';
+            const dateStr = iss.created_at ? new Date(iss.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—';
+            const triageClass = (iss.triage_level || 'green').toLowerCase();
+            const statusClass = (iss.status || 'open').toLowerCase();
+            const statusLabel = iss.status === 'resolved' ? '🟢 Resolved' : iss.status === 'in_review' ? '🟡 In Review' : '⚪ Open';
 
-                        return `
+            return `
                             <tr>
                                 <td style="white-space: nowrap; font-size: 0.8rem; font-weight: 600;">${dateStr}</td>
                                 <td style="max-width: 260px; font-size: 0.85rem;">
@@ -5930,7 +5991,7 @@ async function loadPatientReportedIssues(patientId) {
                                 </td>
                             </tr>
                         `;
-                    }).join('')}
+        }).join('')}
                 </tbody>
             </table>
         `;
@@ -6452,14 +6513,14 @@ function openTestSmsModal() {
         },
         body: JSON.stringify({ phone_number: phone, message: msg })
     })
-    .then(async r => {
-        const d = await safeJson(r);
-        if (!r.ok) throw new Error(d.detail || "Failed to dispatch test SMS");
-        alert(`✅ Test SMS queued!\n\nSMS ID: ${d.sms_id}\nRecipient: ${d.phone_number}\nStatus: ${d.status}\n\nThe connected Android phone will claim this and send via SIM.`);
-        loadSmsHistoryTable();
-        checkGatewayStatus();
-    })
-    .catch(e => alert("Error: " + e.message));
+        .then(async r => {
+            const d = await safeJson(r);
+            if (!r.ok) throw new Error(d.detail || "Failed to dispatch test SMS");
+            alert(`✅ Test SMS queued!\n\nSMS ID: ${d.sms_id}\nRecipient: ${d.phone_number}\nStatus: ${d.status}\n\nThe connected Android phone will claim this and send via SIM.`);
+            loadSmsHistoryTable();
+            checkGatewayStatus();
+        })
+        .catch(e => alert("Error: " + e.message));
 }
 
 function closeTestSmsModal() {
@@ -6626,8 +6687,11 @@ function switchOpsSubView(subViewName) {
         renderOperationsHistory();
     } else if (subViewName === 'reports') {
         const iframe = document.getElementById('inline-daily-report-frame');
-        if (iframe && (!iframe.src || iframe.src.endsWith('#'))) {
-            iframe.src = apiUrl('/api/operations/report/html');
+        if (iframe && (!iframe.dataset.loaded)) {
+            fetch(apiUrl('/api/operations/report/html'))
+                .then(r => r.ok ? r.text() : '<p style="padding:20px;color:#b91c1c;">Sign in as authorized hospital staff to view this operations report.</p>')
+                .then(html => { iframe.srcdoc = html; iframe.dataset.loaded = '1'; })
+                .catch(() => { });
         }
     }
 }
@@ -6752,7 +6816,7 @@ function renderOperationsOverview(data) {
             const icon = a.severity === 'Critical' ? 'emergency' : (a.severity === 'Warning' ? 'warning' : 'info');
             return `
                 <div class="ops-alert-card ${cardCls}">
-                    <span class="material-symbols-outlined ops-alert-icon" style="color: ${a.severity==='Critical'?'#dc2626':(a.severity==='Warning'?'#d97706':'#0284c7')};">${icon}</span>
+                    <span class="material-symbols-outlined ops-alert-icon" style="color: ${a.severity === 'Critical' ? '#dc2626' : (a.severity === 'Warning' ? '#d97706' : '#0284c7')};">${icon}</span>
                     <div class="ops-alert-content">
                         <div class="ops-alert-head">
                             <span class="ops-alert-title">${a.title}</span>
@@ -6875,7 +6939,7 @@ function renderConflictsRowsUI(conflicts, query = '') {
 
     let filtered = conflicts || [];
     if (query) {
-        filtered = filtered.filter(c => 
+        filtered = filtered.filter(c =>
             (c.record_ref && c.record_ref.toLowerCase().includes(query)) ||
             (c.difference_summary && c.difference_summary.toLowerCase().includes(query)) ||
             (c.applied_rule_name && c.applied_rule_name.toLowerCase().includes(query)) ||
@@ -7173,7 +7237,7 @@ function renderLabPerformance(labData) {
                     <td style="text-align: center;">${p.total_orders}</td>
                     <td style="text-align: center;">${p.completed}</td>
                     <td style="text-align: center; color: #ea580c; font-weight: 700;">${p.pending}</td>
-                    <td style="text-align: center; font-weight: 800; color: ${tier==='STAT'?'#dc2626':'#0284c7'};">${p.avg_turnaround_hours}h</td>
+                    <td style="text-align: center; font-weight: 800; color: ${tier === 'STAT' ? '#dc2626' : '#0284c7'};">${p.avg_turnaround_hours}h</td>
                     <td style="text-align: center;">${p.median_turnaround_hours}h</td>
                     <td style="text-align: center; font-size: 0.78rem; color: #64748b;">${p.min_turnaround_hours}h - ${p.max_turnaround_hours}h</td>
                     <td style="text-align: center; ${delayCls}">${p.delayed_count} orders</td>
@@ -7202,7 +7266,7 @@ function renderLabPerformance(labData) {
                 <td><span style="font-family: monospace; font-weight: 700;">${q.order_id}</span></td>
                 <td><strong>${q.patient_id}</strong> ${q.is_outpatient ? '<span class="badge" style="background:#e0f2fe; color:#0369a1; font-size: 10px;">Outpatient</span>' : ''}</td>
                 <td>${q.test_name}</td>
-                <td><span class="ops-ward-badge ${q.priority==='STAT'?'badge-critical':(q.priority==='URGENT'?'badge-warning':'badge-optimal')}">${q.priority}</span></td>
+                <td><span class="ops-ward-badge ${q.priority === 'STAT' ? 'badge-critical' : (q.priority === 'URGENT' ? 'badge-warning' : 'badge-optimal')}">${q.priority}</span></td>
                 <td style="font-size: 0.78rem; color: #64748b;">${q.ordered_at}</td>
             </tr>
         `).join('');
@@ -7218,11 +7282,11 @@ function renderAlertsCenter(alertsData) {
         const icon = a.severity === 'Critical' ? 'emergency' : (a.severity === 'Warning' ? 'warning' : 'info');
         return `
             <div class="ops-alert-card ${cardCls}">
-                <span class="material-symbols-outlined ops-alert-icon" style="color: ${a.severity==='Critical'?'#dc2626':(a.severity==='Warning'?'#d97706':'#0284c7')};">${icon}</span>
+                <span class="material-symbols-outlined ops-alert-icon" style="color: ${a.severity === 'Critical' ? '#dc2626' : (a.severity === 'Warning' ? '#d97706' : '#0284c7')};">${icon}</span>
                 <div class="ops-alert-content">
                     <div class="ops-alert-head">
                         <span class="ops-alert-title">${a.title}</span>
-                        <span class="ops-ward-badge ${a.severity==='Critical'?'badge-critical':(a.severity==='Warning'?'badge-warning':'badge-optimal')}">${a.severity}</span>
+                        <span class="ops-ward-badge ${a.severity === 'Critical' ? 'badge-critical' : (a.severity === 'Warning' ? 'badge-warning' : 'badge-optimal')}">${a.severity}</span>
                     </div>
                     <p class="ops-alert-msg">${a.message}</p>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
@@ -7426,7 +7490,7 @@ async function loadSupabaseBedInventory(tier = '') {
             const statusBadge = isAvail ? 'background: #dcfce7; color: #166534;' : 'background: #fee2e2; color: #991b1b;';
             const tierColor = b.bed_type === 'Premium' ? '#ea580c' : (b.bed_type === 'AC' ? '#6366f1' : '#0284c7');
             const tierBg = b.bed_type === 'Premium' ? '#fff7ed' : (b.bed_type === 'AC' ? '#eef2ff' : '#f0f9ff');
-            
+
             return `
                 <div style="background: #ffffff; border: 1.5px solid ${isAvail ? '#e2e8f0' : '#fca5a5'}; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.03);">
                     <div>
@@ -7486,14 +7550,14 @@ async function loadSupabaseAdmissions() {
             const insBadge = isIns ? '<span class="ops-ward-badge badge-optimal">✓ Yes (Insured)</span>' : '<span class="ops-ward-badge badge-warning">Self Pay</span>';
             const isActive = a.status === 'Active';
             const statusBadge = isActive ? 'badge-critical' : 'badge-optimal';
-            
+
             return `
                 <tr>
                     <td><strong>${a.full_name}</strong><div style="font-size: 0.75rem; color: #64748b; font-family: monospace;">${a.patient_id}</div></td>
                     <td>${a.age || 'N/A'} yrs &bull; ${a.gender || 'N/A'}</td>
                     <td>${insBadge}</td>
                     <td style="font-size: 0.8rem;">${a.policy_number || 'N/A'}<div style="font-size: 0.72rem; color: #64748b;">${a.insurance_provider || ''}</div></td>
-                    <td><span class="ops-ward-badge ${a.preferred_bed_type==='Premium'?'badge-warning':(a.preferred_bed_type==='AC'?'badge-info':'badge-optimal')}">${a.preferred_bed_type}</span></td>
+                    <td><span class="ops-ward-badge ${a.preferred_bed_type === 'Premium' ? 'badge-warning' : (a.preferred_bed_type === 'AC' ? 'badge-info' : 'badge-optimal')}">${a.preferred_bed_type}</span></td>
                     <td><strong>${a.assigned_bed_id || 'Unassigned'}</strong><div style="font-size: 0.74rem; color: #64748b;">${a.assigned_ward || ''}</div></td>
                     <td><span class="ops-ward-badge ${statusBadge}">${a.status}</span></td>
                     <td>
@@ -7733,15 +7797,15 @@ function redirectToSymptomsAIFromRegistration() {
 
 function openPatientRegistrationWithPrefill(dept = '', doctorName = '') {
     openPatientRegistrationModal();
-    
+
     setTimeout(() => {
         const deptSelect = document.getElementById('reg-department');
         const docSelect = document.getElementById('reg-doctor');
-        
+
         if (deptSelect && dept) {
             // Find closest matching department option
             for (let i = 0; i < deptSelect.options.length; i++) {
-                if (dept.toLowerCase().includes(deptSelect.options[i].value.toLowerCase()) || 
+                if (dept.toLowerCase().includes(deptSelect.options[i].value.toLowerCase()) ||
                     deptSelect.options[i].value.toLowerCase().includes(dept.toLowerCase())) {
                     deptSelect.selectedIndex = i;
                     break;
@@ -7774,7 +7838,7 @@ function openPatientRegistrationWithPrefill(dept = '', doctorName = '') {
 function onRegDeptChange(dept) {
     const docSelect = document.getElementById('reg-doctor');
     if (!docSelect) return;
-    
+
     const docMap = {
         'General Medicine': [
             'Dr. K. Rama Murty (MBBS, MD - Senior Consultant Physician & Tropical Care)',
@@ -7852,7 +7916,7 @@ async function handlePatientRegistrationSubmit(event) {
         const appointmentDate = document.getElementById('reg-date')?.value || new Date().toISOString().split('T')[0];
         const timeSlot = document.getElementById('reg-time-slot')?.value || '10:00 AM - 10:30 AM';
         const symptoms = (document.getElementById('reg-symptoms')?.value || '').trim();
-        
+
         const isInsured = document.querySelector('input[name="reg-insurance-toggle"]:checked')?.value === 'yes';
         const insuranceProvider = isInsured ? (document.getElementById('reg-insurance-provider')?.value || '') : 'Self Pay';
         const policyNumber = isInsured ? (document.getElementById('reg-policy-number')?.value || '').trim() : '';
@@ -7906,7 +7970,7 @@ async function handlePatientRegistrationSubmit(event) {
 
         try {
             localStorage.setItem('medlens_last_registered_patient', JSON.stringify(lastRegisteredAppointment));
-        } catch (e) {}
+        } catch (e) { }
 
         // Populate Success Slip
         const slipAptId = document.getElementById('slip-apt-id');
@@ -7967,7 +8031,7 @@ function goToPatientPortalWithCredentials() {
         try {
             const saved = localStorage.getItem('medlens_last_registered_patient');
             if (saved) lastRegisteredAppointment = JSON.parse(saved);
-        } catch (e) {}
+        } catch (e) { }
     }
 
     closeAppointmentSuccessModal();
@@ -8182,7 +8246,7 @@ function switchStaffRole(role) {
     currentActiveStaffRoleView = effectiveRole;
     try {
         localStorage.setItem('medlens_staff_subrole', effectiveRole);
-    } catch (e) {}
+    } catch (e) { }
 
     // Update switcher pills
     document.querySelectorAll('.staff-role-pill').forEach(p => p.classList.remove('active'));
@@ -8283,7 +8347,7 @@ async function checkBedQuotaStatus() {
             const beds = await safeJson(res);
             const availBeds = Array.isArray(beds) ? beds.filter(b => b.status === 'Available') : [];
             const totalAvail = availBeds.length;
-            
+
             const availStat = document.getElementById('rec-stat-avail-beds');
             if (availStat) availStat.textContent = totalAvail;
 
@@ -8393,7 +8457,7 @@ async function fetchAvailableBedsForAdmission(tier = 'General') {
         if (res.ok) {
             const beds = await safeJson(res);
             const availBeds = Array.isArray(beds) ? beds.filter(b => b.status === 'Available' && (!tier || b.bed_type === tier || b.tier === tier)) : [];
-            
+
             if (availBeds.length === 0) {
                 select.innerHTML = `<option value="">🔴 BED QUOTA FULL in this category</option>`;
                 select.disabled = true;
@@ -8509,10 +8573,10 @@ async function loadSupabaseAdmissions() {
                     <td>${tier}</td>
                     <td>${dateStr}</td>
                     <td style="display:flex; gap:4px; flex-wrap:wrap;">
-                        <button type="button" class="btn-secondary" style="font-size: 0.7rem; padding: 3px 7px; color: #0284c7; border-color: #bae6fd;" onclick="openBillingForPatient('${patName.replace(/'/g,"\\'")}',' ','${admId}','${patId}','${tier}',1)">
+                        <button type="button" class="btn-secondary" style="font-size: 0.7rem; padding: 3px 7px; color: #0284c7; border-color: #bae6fd;" onclick="openBillingForPatient('${patName.replace(/'/g, "\\'")}',' ','${admId}','${patId}','${tier}',1)">
                             <span>🧾</span> Bill
                         </button>
-                        <button type="button" class="btn-secondary" style="font-size: 0.7rem; padding: 3px 7px; color: #dc2626; border-color: #fca5a5;" onclick="dischargeInpatient('${admId}', '${patName.replace(/'/g,"\\'")}',' ${bedId}', '${tier}', '${patId}', '${rawDate || ''}')">
+                        <button type="button" class="btn-secondary" style="font-size: 0.7rem; padding: 3px 7px; color: #dc2626; border-color: #fca5a5;" onclick="dischargeInpatient('${admId}', '${patName.replace(/'/g, "\\'")}',' ${bedId}', '${tier}', '${patId}', '${rawDate || ''}')">
                             <span>🚪</span> Discharge & Bill
                         </button>
                     </td>
@@ -8640,7 +8704,7 @@ async function loadLabStaffOrders(statusFilter = '') {
 
         tbody.innerHTML = orders.map(o => {
             const isStat = (o.priority || '').toUpperCase() === 'STAT';
-            const prioBadge = isStat 
+            const prioBadge = isStat
                 ? `<span class="badge" style="background: #fee2e2; color: #991b1b; font-weight: 800;">⚡ STAT</span>`
                 : `<span class="badge" style="background: #f1f5f9; color: #475569;">Routine</span>`;
 
@@ -9046,10 +9110,10 @@ function openBillingForPatient(patientName, wardName, admissionId, patientId, be
 
 // Ward amenity rates matching backend
 const WARD_AMENITY_RATES = {
-    'General': { linen: 80,  food: 180, housekeeping: 60 },
-    'AC':      { linen: 150, food: 280, housekeeping: 100 },
+    'General': { linen: 80, food: 180, housekeeping: 60 },
+    'AC': { linen: 150, food: 280, housekeeping: 100 },
     'Premium': { linen: 300, food: 450, housekeeping: 200 },
-    'ICU':     { linen: 300, food: 0,   housekeeping: 200 },
+    'ICU': { linen: 300, food: 0, housekeeping: 200 },
 };
 
 function calculateReceptionistBill() {
@@ -9419,7 +9483,7 @@ function renderPatientFlowCard(d) {
                 setTimeout(() => switchView(targetView), 150);
             });
         }
-    } catch (e) {}
+    } catch (e) { }
 })();
 
 
@@ -9444,14 +9508,14 @@ function closeNavDropdown() {
     }
 }
 
-document.addEventListener('click', function(e) {
+document.addEventListener('click', function (e) {
     const dropdown = document.getElementById('nav-portals-dropdown');
     if (dropdown && !dropdown.contains(e.target)) {
         closeNavDropdown();
     }
 });
 
-document.addEventListener('keydown', function(e) {
+document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
         closeNavDropdown();
     }
@@ -9530,7 +9594,7 @@ const SAMPLE_ANALYZER_DATA = {
 function loadSampleAnalyzerReport(type) {
     const sample = SAMPLE_ANALYZER_DATA[type] || SAMPLE_ANALYZER_DATA.anemia;
     currentExtractedData = JSON.parse(JSON.stringify(sample));
-    
+
     // Create a mock File object so triggerFinalAIAnalysis succeeds
     const mockBlob = new Blob(["MEDLENS SAMPLE REPORT DATA"], { type: "application/pdf" });
     selectedAnalyzerFile = new File([mockBlob], `sample_${type}_report.pdf`, { type: "application/pdf" });
@@ -9648,7 +9712,7 @@ function unlockBodyScroll() {
 // Lightweight Debounce Utility
 function debounce(fn, delayMs = 250) {
     let timer = null;
-    return function(...args) {
+    return function (...args) {
         clearTimeout(timer);
         timer = setTimeout(() => fn.apply(this, args), delayMs);
     };
@@ -9694,7 +9758,7 @@ function filterHomeRoleView(role) {
     try {
         const filterKey = portalMode === 'hospital' ? 'avenqra_hospital_role_filter' : 'medlens_active_role_filter';
         sessionStorage.setItem(filterKey, role);
-    } catch (e) {}
+    } catch (e) { }
 }
 window.filterHomeRoleView = filterHomeRoleView;
 
@@ -10049,7 +10113,7 @@ function filterBiomarkerGuide(query) {
     const container = document.getElementById('biomarker-chips-container');
     if (!container) return;
 
-    const filtered = CLINICAL_BIOMARKER_DICTIONARY.filter(m => 
+    const filtered = CLINICAL_BIOMARKER_DICTIONARY.filter(m =>
         m.name.toLowerCase().includes(q) ||
         m.panel.toLowerCase().includes(q) ||
         m.meaning.toLowerCase().includes(q) ||
@@ -10177,7 +10241,7 @@ function getSignedInPatientId() {
         if (heroId && heroId.value && heroId.value.trim()) return heroId.value.trim();
         const dashId = document.getElementById('dash-patient-id');
         if (dashId && dashId.textContent && dashId.textContent.trim() && dashId.textContent.trim() !== '-') return dashId.textContent.trim();
-    } catch (e) {}
+    } catch (e) { }
     return window.activeClinicalContext.patientId || 'PAT-1001';
 }
 
@@ -10292,9 +10356,9 @@ async function loadDoctorOpdQueue() {
                             <button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 0.76rem;" onclick="openTelemedicineModal('${item.patient_id}', '${item.appointment_id}')" title="Start video visit for ${item.full_name}">🎥 Video</button>
                             <button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 0.76rem; color: #0284c7; border-color: #bae6fd;" onclick="openPrescriptionModal('${item.patient_id}', '${item.appointment_id}', '${safeReason}')" title="Write Rx for ${item.full_name}">℞ Rx</button>
                             ${!isCompleted
-                                ? `<button type="button" class="btn-primary" style="padding: 4px 10px; font-size: 0.76rem; background: #16a34a;" onclick="doctorSetAppointmentStatus('${item.appointment_id}', 'Completed')" title="Mark checkup completed & sync Live OPD Waiting Tracker">✅ Complete Checkup</button>`
-                                : `<button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 0.74rem;" onclick="doctorSetAppointmentStatus('${item.appointment_id}', 'Confirmed')" title="Re-open checkup in queue">↺ Reopen</button>`
-                            }
+                    ? `<button type="button" class="btn-primary" style="padding: 4px 10px; font-size: 0.76rem; background: #16a34a;" onclick="doctorSetAppointmentStatus('${item.appointment_id}', 'Completed')" title="Mark checkup completed & sync Live OPD Waiting Tracker">✅ Complete Checkup</button>`
+                    : `<button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 0.74rem;" onclick="doctorSetAppointmentStatus('${item.appointment_id}', 'Confirmed')" title="Re-open checkup in queue">↺ Reopen</button>`
+                }
                         </div>
                     </td>
                 </tr>
@@ -10349,7 +10413,7 @@ async function openTelemedicineModal(optPatientId, optAptId) {
 
     telehealthSeconds = 0;
     if (telehealthTimerInterval) clearInterval(telehealthTimerInterval);
-    telehealthTimerInterval = setInterval(function() {
+    telehealthTimerInterval = setInterval(function () {
         telehealthSeconds++;
         var mins = String(Math.floor(telehealthSeconds / 60)).padStart(2, '0');
         var secs = String(telehealthSeconds % 60).padStart(2, '0');
@@ -10426,7 +10490,7 @@ async function loadTelehealthPatientContext(pid, optAptId) {
             }
             return;
         }
-    } catch (e) {}
+    } catch (e) { }
 
     const reason = (apt && apt.reason_for_visit) || 'General clinical checkup and symptom review';
     if (icdEl) icdEl.textContent = apt ? (apt.status || 'Live Queue') : 'LIVE SYNC';
@@ -10519,7 +10583,7 @@ function closeTelemedicineModal() {
         telehealthTimerInterval = null;
     }
     if (telehealthMediaStream) {
-        telehealthMediaStream.getTracks().forEach(function(t) { t.stop(); });
+        telehealthMediaStream.getTracks().forEach(function (t) { t.stop(); });
         telehealthMediaStream = null;
     }
     var pipVideo = document.getElementById('th-pip-video');
@@ -10535,7 +10599,7 @@ function closeTelemedicineModal() {
         badge.style.background = 'rgba(16, 185, 129, 0.85)';
     }
     if (telehealthSpeechRec) {
-        try { telehealthSpeechRec.stop(); } catch(e){}
+        try { telehealthSpeechRec.stop(); } catch (e) { }
         telehealthSpeechRec = null;
     }
 }
@@ -10551,7 +10615,7 @@ function toggleTelehealthMic() {
             btn.classList.add('active-off');
             icon.textContent = 'mic_off';
             if (telehealthSpeechRec) {
-                try { telehealthSpeechRec.stop(); } catch(e){}
+                try { telehealthSpeechRec.stop(); } catch (e) { }
                 telehealthSpeechRec = null;
             }
         } else {
@@ -10568,13 +10632,13 @@ function startTelehealthSpeechRecognition() {
     if (!SpeechRecognition) return;
     try {
         if (telehealthSpeechRec) {
-            try { telehealthSpeechRec.stop(); } catch(e){}
+            try { telehealthSpeechRec.stop(); } catch (e) { }
         }
         telehealthSpeechRec = new SpeechRecognition();
         telehealthSpeechRec.continuous = false;
         telehealthSpeechRec.interimResults = false;
         telehealthSpeechRec.lang = 'en-US';
-        telehealthSpeechRec.onresult = function(event) {
+        telehealthSpeechRec.onresult = function (event) {
             var text = event.results[0][0].transcript;
             if (text && text.trim().length > 0) {
                 addTelehealthMessage('Patient', text);
@@ -10582,7 +10646,7 @@ function startTelehealthSpeechRecognition() {
             }
         };
         telehealthSpeechRec.start();
-    } catch(e) {}
+    } catch (e) { }
 }
 
 var telehealthCamOff = false;
@@ -10598,7 +10662,7 @@ function toggleTelehealthCam() {
         if (btn) btn.classList.add('active-off');
         if (icon) icon.textContent = 'videocam_off';
         if (telehealthMediaStream) {
-            telehealthMediaStream.getTracks().forEach(function(t) { t.stop(); });
+            telehealthMediaStream.getTracks().forEach(function (t) { t.stop(); });
             telehealthMediaStream = null;
         }
         if (pipVideo) { pipVideo.srcObject = null; pipVideo.style.display = 'none'; }
@@ -10610,13 +10674,13 @@ function toggleTelehealthCam() {
         if (badge) { badge.textContent = 'CONNECTING'; badge.style.background = '#f59e0b'; }
         if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
             navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } })
-                .then(function(stream) {
+                .then(function (stream) {
                     telehealthMediaStream = stream;
                     if (pipVideo) { pipVideo.srcObject = stream; pipVideo.style.display = 'block'; }
                     if (pipAvatar) pipAvatar.style.display = 'none';
                     if (badge) { badge.textContent = 'HD LIVE'; badge.style.background = '#10b981'; }
                 })
-                .catch(function() {
+                .catch(function () {
                     if (pipVideo) pipVideo.style.display = 'none';
                     if (pipAvatar) pipAvatar.style.display = 'flex';
                     if (badge) { badge.textContent = 'PREVIEW'; badge.style.background = '#0284c7'; }
@@ -10629,13 +10693,13 @@ window.toggleTelehealthCam = toggleTelehealthCam;
 function toggleTelehealthScreen() {
     if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
         navigator.mediaDevices.getDisplayMedia({ video: true })
-            .then(function(screenStream) {
+            .then(function (screenStream) {
                 addTelehealthMessage('Doctor', 'Started live screen sharing during consultation.');
-                screenStream.getVideoTracks()[0].onended = function() {
+                screenStream.getVideoTracks()[0].onended = function () {
                     console.log('Screen share ended.');
                 };
             })
-            .catch(function() {
+            .catch(function () {
                 addTelehealthMessage('Doctor', 'Shared patient lab report & clinical chart in consultation view.');
             });
     } else {
@@ -10684,7 +10748,7 @@ function generateDoctorConsultResponse(userMsg) {
         soapP = "Paracetamol 650mg TDS, hydration, CBC monitoring.";
     }
 
-    setTimeout(function() {
+    setTimeout(function () {
         addTelehealthMessage('Doctor', docReply);
         var sEl = document.getElementById('th-soap-s');
         var aEl = document.getElementById('th-soap-a');
@@ -10800,7 +10864,7 @@ async function loadRxForPatient(pid, optAptId, optDiagnosis) {
             renderSavedRxObject(list[0]);
             return;
         }
-    } catch (e) {}
+    } catch (e) { }
 
     var badge = document.getElementById('rx-token-badge');
     if (badge) badge.textContent = 'DRAFT (UNSAVED)';
@@ -10831,7 +10895,7 @@ function renderRxMedicinesTable(meds) {
     var tbody = document.getElementById('rx-med-tbody');
     if (!tbody) return;
     tbody.innerHTML = '';
-    (meds || []).forEach(function(m, idx) {
+    (meds || []).forEach(function (m, idx) {
         var tr = document.createElement('tr');
         tr.innerHTML =
             '<td>' + (m.num || idx + 1) + '</td>' +
@@ -10921,7 +10985,7 @@ window.closePrescriptionModal = closePrescriptionModal;
 function applyRxPreset(presetKey) {
     var preset = RX_PRESETS[presetKey];
     if (!preset) return;
-    document.querySelectorAll('.rx-preset-chip').forEach(function(c) { c.classList.remove('active'); });
+    document.querySelectorAll('.rx-preset-chip').forEach(function (c) { c.classList.remove('active'); });
     var activeChip = document.getElementById('rx-chip-' + presetKey);
     if (activeChip) activeChip.classList.add('active');
     var diagEl = document.getElementById('rx-diagnosis');
@@ -10940,7 +11004,7 @@ function sharePrescriptionWhatsApp() {
     var rxDate = document.getElementById('rx-date') ? document.getElementById('rx-date').textContent : '';
     var diagnosis = document.getElementById('rx-diagnosis') ? document.getElementById('rx-diagnosis').textContent : '';
     var medLines = "";
-    document.querySelectorAll('#rx-med-tbody tr').forEach(function(row, idx) {
+    document.querySelectorAll('#rx-med-tbody tr').forEach(function (row, idx) {
         var strong = row.querySelector('strong');
         var cells = row.querySelectorAll('td');
         medLines += (idx + 1) + ". " + (strong ? strong.textContent : 'Medicine') + " - " + (cells[3] ? cells[3].textContent.trim() : '') + " (" + (cells[5] ? cells[5].textContent.trim() : '') + ")\n";
@@ -10956,7 +11020,7 @@ function schedulePillReminders() {
     }
     try {
         localStorage.setItem('avenqra_pill_reminders', JSON.stringify({ active: true, configuredAt: new Date().toISOString() }));
-    } catch(e){}
+    } catch (e) { }
     playHospitalChime();
     alert("✓ 3 Daily Medication Reminders Configured Successfully (08:00 AM / 01:00 PM / 09:00 PM).");
 }
@@ -11111,7 +11175,7 @@ async function callNextOpdToken(roomNum, doctorName, department) {
         var card = document.getElementById('room-card-' + roomNum);
         if (card) {
             card.classList.add('opd-pulse-active');
-            setTimeout(function() { card.classList.remove('opd-pulse-active'); }, 3000);
+            setTimeout(function () { card.classList.remove('opd-pulse-active'); }, 3000);
         }
         playHospitalChime();
 
@@ -11123,7 +11187,7 @@ async function callNextOpdToken(roomNum, doctorName, department) {
                 );
                 utter.rate = 0.95;
                 window.speechSynthesis.speak(utter);
-            } catch (e) {}
+            } catch (e) { }
         }
     } catch (e) {
         alert('Could not advance room queue: ' + e.message);
@@ -11190,7 +11254,7 @@ function playHospitalChime() {
             osc.start(now + delay);
             osc.stop(now + delay + 0.65);
         });
-    } catch (e) {}
+    } catch (e) { }
 }
 window.playHospitalChime = playHospitalChime;
 
@@ -11232,23 +11296,23 @@ function downloadAppointmentIcs() {
     d.setDate(d.getDate() + 1);
     var dateStamp = d.toISOString().slice(0, 10).replace(/-/g, '');
 
-    var icsContent = 
-"BEGIN:VCALENDAR\n" +
-"VERSION:2.0\n" +
-"PRODID:-//MedLens Healthcare//Clinical Appointments//EN\n" +
-"CALSCALE:GREGORIAN\n" +
-"METHOD:PUBLISH\n" +
-"BEGIN:VEVENT\n" +
-"UID:" + token + "@medlens.ai\n" +
-"DTSTAMP:" + dateStamp + "T090000Z\n" +
-"DTSTART:" + dateStamp + "T103000Z\n" +
-"DTEND:" + dateStamp + "T111500Z\n" +
-"SUMMARY:MedLens Outpatient Consultation: " + doctor + "\n" +
-"DESCRIPTION:Token: " + token + "\\nPatient: " + patient + "\\nDepartment: " + dept + "\\nPlease arrive 15 minutes prior to consultation at OP Counter 02.\n" +
-"LOCATION:MedLens Apex Hospital, Health City Campus, Visakhapatnam\n" +
-"STATUS:CONFIRMED\n" +
-"END:VEVENT\n" +
-"END:VCALENDAR";
+    var icsContent =
+        "BEGIN:VCALENDAR\n" +
+        "VERSION:2.0\n" +
+        "PRODID:-//MedLens Healthcare//Clinical Appointments//EN\n" +
+        "CALSCALE:GREGORIAN\n" +
+        "METHOD:PUBLISH\n" +
+        "BEGIN:VEVENT\n" +
+        "UID:" + token + "@medlens.ai\n" +
+        "DTSTAMP:" + dateStamp + "T090000Z\n" +
+        "DTSTART:" + dateStamp + "T103000Z\n" +
+        "DTEND:" + dateStamp + "T111500Z\n" +
+        "SUMMARY:MedLens Outpatient Consultation: " + doctor + "\n" +
+        "DESCRIPTION:Token: " + token + "\\nPatient: " + patient + "\\nDepartment: " + dept + "\\nPlease arrive 15 minutes prior to consultation at OP Counter 02.\n" +
+        "LOCATION:MedLens Apex Hospital, Health City Campus, Visakhapatnam\n" +
+        "STATUS:CONFIRMED\n" +
+        "END:VEVENT\n" +
+        "END:VCALENDAR";
 
     var blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
     var link = document.createElement('a');
@@ -11314,7 +11378,7 @@ function setHospitalGateToken(token) {
     try {
         if (token) sessionStorage.setItem('avenqra_hosp_gate_token', token);
         else sessionStorage.removeItem('avenqra_hosp_gate_token');
-    } catch (e) {}
+    } catch (e) { }
 }
 
 function ensureHospitalGateModal(onCancelReturnHome) {
@@ -11377,7 +11441,7 @@ function ensureHospitalGateModal(onCancelReturnHome) {
 
     const cancelBtn = modal.querySelector('#hosp-gate-cancel-btn');
     if (cancelBtn) {
-        cancelBtn.onclick = function() {
+        cancelBtn.onclick = function () {
             if (window._hospitalGateRedirectMode) {
                 modal.style.display = 'none';
                 document.body.style.overflow = '';
@@ -11411,7 +11475,7 @@ async function promptHospitalPortalAccess(targetUrl) {
                     return;
                 }
             }
-        } catch (e) {}
+        } catch (e) { }
     }
 
     window._hospitalGateTargetUrl = dest;
