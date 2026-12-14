@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import Optional ,Dict ,Any ,List, Tuple 
 from fastapi import FastAPI ,UploadFile ,File ,Form ,HTTPException ,Request ,status ,Depends ,Header ,Query 
 from fastapi .middleware .cors import CORSMiddleware 
+from fastapi .middleware .gzip import GZipMiddleware
 from fastapi .staticfiles import StaticFiles 
 from fastapi .responses import FileResponse ,JSONResponse ,StreamingResponse ,Response 
 from pydantic import BaseModel ,Field 
@@ -242,6 +243,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Requested-With", "X-Gateway-Token", "X-Admin-Token", "X-Hospital-Gate-Token", "X-Case-Token", "X-Request-ID"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 app .include_router (operations_router )
 app .include_router (case_taking_router )
@@ -823,10 +825,10 @@ def unlock_hospital_portal(req: HospitalPortalUnlockRequest, request: Request, r
         value=token,
         httponly=True,
         secure=sec.is_production_env(),
-        samesite="lax",
+        samesite="none" if sec.is_production_env() else "lax",
         max_age=TOKEN_EXPIRY_SECONDS
     )
-    return {"status": "unlocked", "access_token": token}
+    return {"status": "unlocked", "access_token": token, "expires_in": TOKEN_EXPIRY_SECONDS}
 
 
 @app.get("/api/hospital/portal-status", tags=["Hospital Portal Security"])

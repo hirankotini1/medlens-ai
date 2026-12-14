@@ -5233,21 +5233,29 @@ function updateDynamicTimestamps() {
     });
 }
 
-// Initialize on DOM load
-window.addEventListener('DOMContentLoaded', async () => {
+// Initialize on DOM load (non-blocking so UI renders & routes immediately)
+window.addEventListener('DOMContentLoaded', () => {
     restoreSessionAuth();
     updateDoctorGreeting();
     updateDynamicTimestamps();
-    await checkBackendHealth();
-    setInterval(() => {
-        if (!isMedlensDemoMode) checkBackendHealth(false);
-    }, 15000); // 15s gentle check
 
-    // Auto-detect if opened with ?view=admin or hash #admin in new tab
+    // Non-blocking health check with deduplication
+    if (!window.__avenqraHealthCheckPromise) {
+        window.__avenqraHealthCheckPromise = checkBackendHealth().catch(() => {});
+    }
+    if (!window.__avenqraHealthInterval) {
+        window.__avenqraHealthInterval = setInterval(() => {
+            if (!isMedlensDemoMode && !document.hidden) checkBackendHealth(false);
+        }, 15000);
+    }
+
+    // Auto-detect if opened with ?view=admin or hash #admin (ignore #gate_token= handoff)
     const urlParams = new URLSearchParams(window.location.search);
     const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
     const storageKey = portalMode === 'hospital' ? 'avenqra_hospital_view' : (portalMode === 'patient' ? 'avenqra_patient_view' : 'nexus_active_view');
-    const requestedView = urlParams.get('view') || window.location.hash.replace('#', '') || sessionStorage.getItem(storageKey) || 'home';
+    const rawHash = (window.location.hash || '').replace(/^#/, '');
+    const cleanHash = rawHash && !rawHash.startsWith('gate_token=') ? rawHash : '';
+    const requestedView = urlParams.get('view') || cleanHash || sessionStorage.getItem(storageKey) || 'home';
     switchView(requestedView);
 
     setupSandboxDragDrop();
@@ -6558,16 +6566,12 @@ async function submitTestSms(e) {
 // ---------------------------------------------------------
 // Global Application Initialization & Session Recovery on Page Load / Refresh
 // ---------------------------------------------------------
-async function initializeMedlensApp() {
+function initializeMedlensApp() {
     restoreSessionAuth();
     loadPublicPatients();
-    checkBackendHealth();
-
-    // Check URL query parameter first (?view=operations/admin/patient/etc), then session, then 'home'
-    const urlParams = new URLSearchParams(window.location.search);
-    const viewFromUrl = urlParams.get('view');
-    const savedView = viewFromUrl || sessionStorage.getItem('nexus_active_view') || 'home';
-    switchView(savedView);
+    if (!window.__avenqraHealthCheckPromise) {
+        window.__avenqraHealthCheckPromise = checkBackendHealth().catch(() => {});
+    }
 }
 
 if (document.readyState === 'loading') {
@@ -9803,23 +9807,18 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-// Bulletproof Fail-Safe Clinical EKG Heartbeat Animation Driver
+// Hardware-accelerated CSS-driven EKG Heartbeat Animation Driver (0ms JS per frame)
 (function initEmergencyEkgPulse() {
     function start() {
         const path = document.getElementById('emergency-ekg-pulse-path');
         if (!path) return;
-        const total = 260;
-        const duration = 1800; // 1.8s sweep
-        let startTime = null;
-        function step(timestamp) {
-            if (!startTime) startTime = timestamp;
-            const progress = ((timestamp - startTime) % duration) / duration;
-            // Sweep from 260 down to 0
-            const offset = (1 - progress) * total;
-            path.style.setProperty('stroke-dashoffset', offset.toFixed(1) + 'px', 'important');
-            requestAnimationFrame(step);
+        if (!document.getElementById('avenqra-ekg-keyframes')) {
+            const st = document.createElement('style');
+            st.id = 'avenqra-ekg-keyframes';
+            st.textContent = '@keyframes avenqraEkgSweep { from { stroke-dashoffset: 260; } to { stroke-dashoffset: 0; } }';
+            document.head.appendChild(st);
         }
-        requestAnimationFrame(step);
+        path.style.animation = 'avenqraEkgSweep 1.8s linear infinite';
     }
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', start);
@@ -11355,8 +11354,27 @@ window.shareAppointmentWhatsApp = shareAppointmentWhatsApp;
 
 
 // ==============================================================================
-// HOSPITAL PORTAL PASSWORD-ONLY AUTHENTICATION GATE (NO USERNAME REQUIRED)
+// HOSPITAL PORTAL PASSWORD-ONLY AUTHENTICATION GATE (ULTRA-FAST & CROSS-ORIGIN)
 // ==============================================================================
+function consumeHospitalGateFragment() {
+    try {
+        const h = window.location.hash || '';
+        const match = h.match(/gate_token=([^&]+)/);
+        if (match && match[1]) {
+            const tok = decodeURIComponent(match[1]);
+            sessionStorage.setItem('avenqra_hosp_gate_token', tok);
+            sessionStorage.setItem('avenqra_hosp_gate_ts', String(Date.now()));
+            if (window.history && window.history.replaceState) {
+                window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+            return tok;
+        }
+    } catch (e) { }
+    return '';
+}
+// Consume immediately so downstream view routers never mistake #gate_token=... for a tab hash
+consumeHospitalGateFragment();
+
 function resolveHospitalPortalUrl(targetUrl) {
     const dest = targetUrl || '/hospital';
     if (dest === '/hospital') {
@@ -11364,6 +11382,20 @@ function resolveHospitalPortalUrl(targetUrl) {
         if (window.location.protocol === 'file:') return 'hospital.html';
     }
     return dest;
+}
+
+function buildPortalRedirectUrl(destUrl, token) {
+    const resolved = resolveHospitalPortalUrl(destUrl);
+    try {
+        const target = new URL(resolved, window.location.href);
+        // Pass signed gate token in URL hash across origins (e.g., :8001 -> :8002 or Render static sites)
+        if (token && target.origin !== window.location.origin) {
+            target.hash = 'gate_token=' + encodeURIComponent(token);
+        }
+        return target.toString();
+    } catch (e) {
+        return resolved;
+    }
 }
 
 function getHospitalGateToken() {
@@ -11376,23 +11408,81 @@ function getHospitalGateToken() {
 
 function setHospitalGateToken(token) {
     try {
-        if (token) sessionStorage.setItem('avenqra_hosp_gate_token', token);
-        else sessionStorage.removeItem('avenqra_hosp_gate_token');
+        if (token) {
+            sessionStorage.setItem('avenqra_hosp_gate_token', token);
+            sessionStorage.setItem('avenqra_hosp_gate_ts', String(Date.now()));
+        } else {
+            sessionStorage.removeItem('avenqra_hosp_gate_token');
+            sessionStorage.removeItem('avenqra_hosp_gate_ts');
+        }
     } catch (e) { }
 }
 
+function isGateTokenLocallyValid(token) {
+    try {
+        if (!token || token.indexOf('.') === -1) return false;
+        const hex = token.split('.')[0];
+        if (!hex || hex.length % 2 !== 0) return false;
+        let jsonStr = '';
+        for (let i = 0; i < hex.length; i += 2) {
+            jsonStr += String.fromCharCode(parseInt(hex.substr(i, 2), 16));
+        }
+        const payload = JSON.parse(jsonStr);
+        if (!payload || payload.scope !== 'hospital_portal') return false;
+        return Number(payload.exp || 0) > Math.floor(Date.now() / 1000) + 15;
+    } catch (e) {
+        return false;
+    }
+}
+
+function prefetchHospitalPortal(destUrl) {
+    try {
+        if (window.__avenqraPrefetchedDest === destUrl) return;
+        window.__avenqraPrefetchedDest = destUrl;
+        const link = document.createElement('link');
+        link.rel = 'prefetch';
+        link.as = 'document';
+        link.href = resolveHospitalPortalUrl(destUrl);
+        document.head.appendChild(link);
+    } catch (e) { }
+}
+
+function ensureGatePerfStyles() {
+    if (document.getElementById('avenqra-gate-perf-styles')) return;
+    const st = document.createElement('style');
+    st.id = 'avenqra-gate-perf-styles';
+    st.textContent = `
+        @keyframes avenqraGateFadeIn { from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.98); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
+        @keyframes avenqraGateShake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+        #hospital-gate-card { will-change: transform, opacity; contain: layout style; animation: avenqraGateFadeIn 0.14s cubic-bezier(0.16, 1, 0.3, 1); }
+        #hospital-gate-card.gate-shake { animation: avenqraGateShake 0.28s ease; }
+        body.avenqra-modal-open .hero-3d-canvas,
+        body.avenqra-modal-open .avenqra-dna-canvas { visibility: hidden; }
+    `;
+    document.head.appendChild(st);
+}
+
+function closeHospitalGateModal() {
+    const modal = document.getElementById('hospital-gate-modal');
+    if (modal) modal.style.display = 'none';
+    window.__avenqraModalOpen = false;
+    document.body.classList.remove('avenqra-modal-open');
+    document.body.style.overflow = '';
+}
+
 function ensureHospitalGateModal(onCancelReturnHome) {
+    ensureGatePerfStyles();
     let modal = document.getElementById('hospital-gate-modal');
     if (modal) return modal;
 
     modal = document.createElement('div');
     modal.id = 'hospital-gate-modal';
+    // Solid semi-opaque overlay instead of fullscreen backdrop-filter:blur() eliminates GPU compositing keystroke lag
     modal.style.cssText = [
         'display: none',
         'position: fixed',
         'inset: 0',
-        'background: rgba(15, 23, 42, 0.88)',
-        'backdrop-filter: blur(8px)',
+        'background: rgba(15, 23, 42, 0.78)',
         'z-index: 100000',
         'align-items: center',
         'justify-content: center',
@@ -11400,37 +11490,40 @@ function ensureHospitalGateModal(onCancelReturnHome) {
     ].join(';');
 
     modal.innerHTML = `
-        <div style="width: 100%; max-width: 410px; background: #ffffff; border-radius: 18px; border: 1.5px solid #cbd5e1; box-shadow: 0 25px 60px rgba(0,0,0,0.38); overflow: hidden; font-family: inherit;">
-            <div style="background: linear-gradient(135deg, #0f2744 0%, #0284c7 100%); color: #ffffff; padding: 20px 22px; display: flex; align-items: center; gap: 12px;">
-                <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(255,255,255,0.16); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                    <span class="material-symbols-outlined" style="font-size: 24px;">lock</span>
+        <div id="hospital-gate-card" style="width: 100%; max-width: 410px; background: #ffffff; border-radius: 18px; border: 1.5px solid #cbd5e1; box-shadow: 0 24px 48px rgba(15, 23, 42, 0.35); overflow: hidden; font-family: inherit;">
+            <div style="background: linear-gradient(135deg, #0f2744 0%, #0284c7 100%); color: #ffffff; padding: 18px 22px; display: flex; align-items: center; gap: 12px;">
+                <div style="width: 42px; height: 42px; border-radius: 12px; background: rgba(255,255,255,0.16); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                    <span class="material-symbols-outlined" style="font-size: 22px;">lock</span>
                 </div>
                 <div>
-                    <h3 style="margin: 0; font-size: 1.08rem; font-weight: 800; color: #ffffff;">Doctor &amp; Staff Portal Access</h3>
+                    <h3 style="margin: 0; font-size: 1.06rem; font-weight: 800; color: #ffffff;">Doctor &amp; Staff Portal Access</h3>
                     <div style="font-size: 0.76rem; color: #bae6fd; margin-top: 2px;">Password Required &bull; Hospital Personnel Only</div>
                 </div>
             </div>
-            <form id="hospital-gate-form" onsubmit="event.preventDefault(); submitHospitalPortalGate();" style="padding: 22px;">
-                <p style="margin: 0 0 14px 0; font-size: 0.85rem; color: #475569; line-height: 1.5;">
-                    This section is restricted to doctors and hospital staff. Enter the hospital access password to continue.
+            <form id="hospital-gate-form" onsubmit="event.preventDefault(); submitHospitalPortalGate();" style="padding: 20px 22px;">
+                <p style="margin: 0 0 12px 0; font-size: 0.85rem; color: #475569; line-height: 1.45;">
+                    Enter the hospital access password to unlock clinical &amp; ward tools.
                 </p>
-                <div style="margin-bottom: 14px;">
-                    <label for="hosp-gate-password" style="display: block; font-size: 0.78rem; font-weight: 800; color: #334155; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em;">
+                <div style="margin-bottom: 12px;">
+                    <label for="hosp-gate-password" style="display: block; font-size: 0.76rem; font-weight: 800; color: #334155; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em;">
                         Hospital Access Password
                     </label>
                     <div style="position: relative; display: flex; align-items: center;">
-                        <input type="password" id="hosp-gate-password" class="search-input" placeholder="Enter password" autocomplete="current-password" required style="width: 100%; padding: 11px 44px 11px 14px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 16px; box-sizing: border-box;">
-                        <button type="button" id="hosp-gate-toggle-vis" aria-label="Show or hide password" style="position: absolute; right: 8px; background: transparent; border: none; color: #64748b; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 4px;" onclick="const p=document.getElementById('hosp-gate-password'); if(p){p.type = p.type==='password' ? 'text' : 'password';}">
-                            <span class="material-symbols-outlined" style="font-size: 20px;">visibility</span>
+                        <input type="password" id="hosp-gate-password" class="search-input" placeholder="Enter access password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required style="width: 100%; padding: 12px 44px 12px 14px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 16px; box-sizing: border-box; transition: border-color 0.12s ease;">
+                        <button type="button" id="hosp-gate-toggle-vis" aria-label="Show password" aria-pressed="false" style="position: absolute; right: 8px; background: transparent; border: none; color: #64748b; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 6px; border-radius: 6px;">
+                            <span id="hosp-gate-toggle-icon" class="material-symbols-outlined" style="font-size: 20px;">visibility</span>
                         </button>
                     </div>
+                    <div id="hosp-gate-capslock" style="display: none; margin-top: 6px; font-size: 0.75rem; font-weight: 700; color: #b45309; background: #fef3c7; border: 1px solid #fde68a; border-radius: 6px; padding: 4px 8px;">
+                        Caps Lock is ON
+                    </div>
                 </div>
-                <div id="hosp-gate-error" style="display: none; background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; border-radius: 8px; padding: 9px 12px; font-size: 0.82rem; font-weight: 700; margin-bottom: 12px;"></div>
+                <div id="hosp-gate-error" role="alert" style="display: none; background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; border-radius: 8px; padding: 9px 12px; font-size: 0.82rem; font-weight: 700; margin-bottom: 12px;"></div>
                 <div style="display: flex; gap: 10px;">
-                    <button type="button" id="hosp-gate-cancel-btn" class="btn-secondary" style="flex: 1; justify-content: center; padding: 10px; font-size: 0.86rem;">
+                    <button type="button" id="hosp-gate-cancel-btn" class="btn-secondary" style="flex: 1; justify-content: center; padding: 11px; font-size: 0.86rem;">
                         ${onCancelReturnHome ? '&larr; Patient Site' : 'Cancel'}
                     </button>
-                    <button type="submit" id="hosp-gate-submit-btn" class="btn-primary" style="flex: 1.4; justify-content: center; padding: 10px; font-size: 0.88rem; font-weight: 800; background: linear-gradient(135deg, #0f2744, #0284c7); border: none;">
+                    <button type="submit" id="hosp-gate-submit-btn" class="btn-primary" style="flex: 1.5; justify-content: center; padding: 11px; font-size: 0.88rem; font-weight: 800; background: linear-gradient(135deg, #0f2744, #0284c7); border: none; color: #ffffff; cursor: pointer;">
                         <span class="material-symbols-outlined" style="font-size: 18px;">lock_open</span> Unlock Portal
                     </button>
                 </div>
@@ -11439,12 +11532,49 @@ function ensureHospitalGateModal(onCancelReturnHome) {
     `;
     document.body.appendChild(modal);
 
+    const passEl = modal.querySelector('#hosp-gate-password');
+    const toggleBtn = modal.querySelector('#hosp-gate-toggle-vis');
+    const toggleIcon = modal.querySelector('#hosp-gate-toggle-icon');
+    const capsEl = modal.querySelector('#hosp-gate-capslock');
+
+    if (toggleBtn && passEl) {
+        toggleBtn.addEventListener('click', function () {
+            const isMasked = passEl.type === 'password';
+            passEl.type = isMasked ? 'text' : 'password';
+            if (toggleIcon) toggleIcon.textContent = isMasked ? 'visibility_off' : 'visibility';
+            toggleBtn.setAttribute('aria-pressed', isMasked ? 'true' : 'false');
+            toggleBtn.setAttribute('aria-label', isMasked ? 'Hide password' : 'Show password');
+            passEl.focus({ preventScroll: true });
+        });
+    }
+
+    if (passEl && capsEl) {
+        const updateCaps = (ev) => {
+            try {
+                if (typeof ev.getModifierState === 'function') {
+                    capsEl.style.display = ev.getModifierState('CapsLock') ? 'block' : 'none';
+                }
+            } catch (e) { }
+        };
+        passEl.addEventListener('keydown', updateCaps);
+        passEl.addEventListener('keyup', updateCaps);
+        passEl.addEventListener('input', () => {
+            const errEl = document.getElementById('hosp-gate-error');
+            if (errEl && errEl.style.display !== 'none') errEl.style.display = 'none';
+        });
+    }
+
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal && window._hospitalGateRedirectMode) {
+            closeHospitalGateModal();
+        }
+    });
+
     const cancelBtn = modal.querySelector('#hosp-gate-cancel-btn');
     if (cancelBtn) {
         cancelBtn.onclick = function () {
             if (window._hospitalGateRedirectMode) {
-                modal.style.display = 'none';
-                document.body.style.overflow = '';
+                closeHospitalGateModal();
             } else {
                 window.location.href = '/';
             }
@@ -11458,41 +11588,55 @@ window._hospitalGateRedirectMode = false;
 
 async function promptHospitalPortalAccess(targetUrl) {
     const dest = resolveHospitalPortalUrl(targetUrl);
+    prefetchHospitalPortal(dest);
+
     const existingTok = getHospitalGateToken();
-    if (existingTok) {
+    if (existingTok && isGateTokenLocallyValid(existingTok)) {
+        // Optimistic fast-path: verify in max 900ms, otherwise immediately show modal without 2.5s stall
         try {
             const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const timer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
+            const timer = ctrl ? setTimeout(() => ctrl.abort(), 900) : null;
             const stRes = await fetch(
                 apiUrl('/api/hospital/portal-status?token=' + encodeURIComponent(existingTok)),
-                ctrl ? { signal: ctrl.signal } : {}
+                Object.assign({ credentials: 'include' }, ctrl ? { signal: ctrl.signal } : {})
             );
             if (timer) clearTimeout(timer);
             if (stRes.ok) {
                 const stData = await stRes.json();
                 if (stData.unlocked) {
-                    window.location.href = dest;
+                    window.location.href = buildPortalRedirectUrl(dest, existingTok);
                     return;
                 }
             }
+            setHospitalGateToken('');
         } catch (e) { }
+    } else if (existingTok) {
+        setHospitalGateToken('');
     }
 
+    // Open modal synchronously in <1ms so user never experiences a click delay
     window._hospitalGateTargetUrl = dest;
     window._hospitalGateRedirectMode = true;
+    window.__avenqraModalOpen = true;
+    document.body.classList.add('avenqra-modal-open');
+
     const modal = ensureHospitalGateModal(false);
     const errEl = document.getElementById('hosp-gate-error');
     const passEl = document.getElementById('hosp-gate-password');
+    const toggleIcon = document.getElementById('hosp-gate-toggle-icon');
+    const capsEl = document.getElementById('hosp-gate-capslock');
     const cancelBtn = document.getElementById('hosp-gate-cancel-btn');
     if (cancelBtn) cancelBtn.innerHTML = 'Cancel';
     if (errEl) errEl.style.display = 'none';
+    if (capsEl) capsEl.style.display = 'none';
+    if (toggleIcon) toggleIcon.textContent = 'visibility';
     if (passEl) {
         passEl.type = 'password';
         passEl.value = '';
     }
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
-    setTimeout(() => { if (passEl) passEl.focus(); }, 60);
+    requestAnimationFrame(() => { if (passEl) passEl.focus({ preventScroll: true }); });
 }
 window.promptHospitalPortalAccess = promptHospitalPortalAccess;
 
@@ -11500,54 +11644,79 @@ async function submitHospitalPortalGate() {
     const passEl = document.getElementById('hosp-gate-password');
     const errEl = document.getElementById('hosp-gate-error');
     const submitBtn = document.getElementById('hosp-gate-submit-btn');
-    const password = passEl ? passEl.value : '';
+    const cardEl = document.getElementById('hospital-gate-card');
+    const password = passEl ? passEl.value.trim() : '';
 
-    if (!password || !password.trim()) {
+    if (!password) {
         if (errEl) {
             errEl.textContent = 'Please enter the hospital access password.';
             errEl.style.display = 'block';
         }
+        if (passEl) passEl.focus({ preventScroll: true });
         return;
     }
 
     const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
     if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.innerHTML = 'Verifying...';
+        submitBtn.innerHTML = '<span class="material-symbols-outlined" style="font-size:18px;">hourglass_top</span> Verifying...';
     }
+
+    let navigating = false;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const reqTimer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+
     try {
         const res = await fetch(apiUrl('/api/hospital/portal-unlock'), {
             method: 'POST',
+            credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password: password })
+            body: JSON.stringify({ password: password }),
+            signal: ctrl ? ctrl.signal : undefined
         });
+        if (reqTimer) clearTimeout(reqTimer);
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
             if (errEl) {
                 errEl.textContent = data.detail || 'Incorrect password. Please try again.';
                 errEl.style.display = 'block';
             }
-            if (passEl) { passEl.value = ''; passEl.focus(); }
+            if (cardEl) {
+                cardEl.classList.remove('gate-shake');
+                void cardEl.offsetWidth;
+                cardEl.classList.add('gate-shake');
+            }
+            if (passEl) {
+                passEl.select();
+                passEl.focus({ preventScroll: true });
+            }
             return;
         }
 
-        setHospitalGateToken(data.access_token || 'unlocked');
+        const tok = data.access_token || 'unlocked';
+        setHospitalGateToken(tok);
         if (errEl) errEl.style.display = 'none';
 
         if (window._hospitalGateRedirectMode) {
-            window.location.href = resolveHospitalPortalUrl(window._hospitalGateTargetUrl);
+            navigating = true;
+            if (submitBtn) {
+                submitBtn.innerHTML = '<span class="material-symbols-outlined" style="font-size:18px;">check_circle</span> Opening Portal...';
+            }
+            window.location.href = buildPortalRedirectUrl(window._hospitalGateTargetUrl, tok);
         } else {
-            const modal = document.getElementById('hospital-gate-modal');
-            if (modal) modal.style.display = 'none';
-            document.body.style.overflow = '';
+            closeHospitalGateModal();
         }
     } catch (e) {
+        if (reqTimer) clearTimeout(reqTimer);
         if (errEl) {
-            errEl.textContent = 'Cannot verify password right now. Ensure server is running.';
+            const isAbort = e && e.name === 'AbortError';
+            errEl.textContent = isAbort
+                ? 'Server took too long to respond (waking up or offline). Please click Unlock again.'
+                : 'Cannot reach backend server right now. Check that the server is running and retry.';
             errEl.style.display = 'block';
         }
     } finally {
-        if (submitBtn) {
+        if (!navigating && submitBtn) {
             submitBtn.disabled = false;
             submitBtn.innerHTML = origBtnHtml;
         }
@@ -11561,27 +11730,55 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (portalMode !== 'hospital') return;
 
     const existingTok = getHospitalGateToken();
+    const recentTs = Number(sessionStorage.getItem('avenqra_hosp_gate_ts') || 0);
+    const justUnlockedLocally = existingTok && isGateTokenLocallyValid(existingTok) && (Date.now() - recentTs < 15000);
+
+    // If just unlocked milliseconds ago during redirect from Patient Portal, verify asynchronously
+    // without blocking page render or flashing the modal a second time.
+    if (justUnlockedLocally) {
+        fetch(apiUrl('/api/hospital/portal-status?token=' + encodeURIComponent(existingTok)), { credentials: 'include' })
+            .then(r => (r.ok ? r.json() : null))
+            .then(d => {
+                if (d && d.unlocked === false) {
+                    setHospitalGateToken('');
+                    window._hospitalGateRedirectMode = false;
+                    window.__avenqraModalOpen = true;
+                    document.body.classList.add('avenqra-modal-open');
+                    const m = ensureHospitalGateModal(true);
+                    m.style.display = 'flex';
+                    document.body.style.overflow = 'hidden';
+                }
+            })
+            .catch(() => { });
+        return;
+    }
+
     try {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;
         const url = apiUrl('/api/hospital/portal-status' + (existingTok ? '?token=' + encodeURIComponent(existingTok) : ''));
-        const res = await fetch(url);
+        const res = await fetch(url, Object.assign({ credentials: 'include' }, ctrl ? { signal: ctrl.signal } : {}));
+        if (timer) clearTimeout(timer);
         if (res.ok) {
             const data = await res.json();
             if (data.unlocked) return;
         }
     } catch (e) {
-        if (existingTok) return;
+        if (existingTok && isGateTokenLocallyValid(existingTok)) return;
     }
 
     window._hospitalGateRedirectMode = false;
+    window.__avenqraModalOpen = true;
+    document.body.classList.add('avenqra-modal-open');
     const modal = ensureHospitalGateModal(true);
     const cancelBtn = document.getElementById('hosp-gate-cancel-btn');
     if (cancelBtn) cancelBtn.innerHTML = '&larr; Patient Site';
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
-    setTimeout(() => {
+    requestAnimationFrame(() => {
         const passEl = document.getElementById('hosp-gate-password');
-        if (passEl) passEl.focus();
-    }, 80);
+        if (passEl) passEl.focus({ preventScroll: true });
+    });
 });
 
 // ==============================================================================
@@ -11657,13 +11854,20 @@ window.addEventListener('DOMContentLoaded', async () => {
             }, { passive: true });
         }
 
+        let heroVisible = true;
+        if (typeof IntersectionObserver !== 'undefined') {
+            new IntersectionObserver((entries) => {
+                heroVisible = entries[0] ? entries[0].isIntersecting : true;
+            }, { threshold: 0.01 }).observe(heroCanvas);
+        }
+
         let angle = 0;
         let pulseRing = 0;
         let lastTs = 0;
         function drawFrame(ts) {
             requestAnimationFrame(drawFrame);
-            if (document.hidden) return;
-            if (ts - lastTs < (isMobile ? 28 : 16)) return;
+            if (document.hidden || !heroVisible || window.__avenqraModalOpen) return;
+            if (ts - lastTs < (isMobile ? 42 : 24)) return;
             lastTs = ts;
 
             ctx.clearRect(0, 0, w, h);
@@ -11765,12 +11969,19 @@ window.addEventListener('DOMContentLoaded', async () => {
         dnaCanvas.height = size * dpr;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+        let dnaVisible = true;
+        if (typeof IntersectionObserver !== 'undefined') {
+            new IntersectionObserver((entries) => {
+                dnaVisible = entries[0] ? entries[0].isIntersecting : true;
+            }, { threshold: 0.01 }).observe(dnaCanvas);
+        }
+
         let phase = 0;
         let last = 0;
         function render(ts) {
             requestAnimationFrame(render);
-            if (document.hidden) return;
-            if (ts - last < 24) return;
+            if (document.hidden || !dnaVisible || window.__avenqraModalOpen) return;
+            if (ts - last < 36) return;
             last = ts;
 
             ctx.clearRect(0, 0, size, size);
