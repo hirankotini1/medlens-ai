@@ -15886,253 +15886,9 @@ body.portal-patient .ml-hero-buttons {
     }
 }
 
-/* Animated Hero Atmospheric Mesh & GPU 3D Specular Depth */
-.ml-hero-section {
-    position: relative;
-    overflow: hidden;
-    background: linear-gradient(135deg, #f8fbff 0%, #eff6ff 52%, #f0fdfa 100%) !important;
-    border: 1.5px solid rgba(186, 230, 253, 0.85) !important;
-}
-
-.hero-aurora-mesh {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    overflow: hidden;
-    z-index: 0;
-}
-
-.hero-aurora-blob {
-    position: absolute;
-    border-radius: 50%;
-    filter: blur(55px);
-    opacity: 0.55;
-    will-change: transform;
-    animation: heroAuroraDrift 14s ease-in-out infinite alternate;
-}
-
-.hero-aurora-blob.blob-1 {
-    width: 340px;
-    height: 340px;
-    top: -120px;
-    left: -80px;
-    background: radial-gradient(circle, rgba(56, 189, 248, 0.45), rgba(37, 99, 235, 0.08));
-}
-
-.hero-aurora-blob.blob-2 {
-    width: 300px;
-    height: 300px;
-    bottom: -110px;
-    right: 18%;
-    background: radial-gradient(circle, rgba(16, 185, 129, 0.30), rgba(14, 165, 233, 0.06));
-    animation-delay: -5s;
-}
-
-.hero-aurora-blob.blob-3 {
-    width: 220px;
-    height: 220px;
-    top: 10%;
-    right: -50px;
-    background: radial-gradient(circle, rgba(139, 92, 246, 0.28), transparent);
-    animation-delay: -9s;
-}
-
-@keyframes heroAuroraDrift {
-    0% {
-        transform: translate3d(0, 0, 0) scale(1);
-    }
-
-    50% {
-        transform: translate3d(26px, -18px, 0) scale(1.08);
-    }
-
-    100% {
-        transform: translate3d(-18px, 22px, 0) scale(0.95);
-    }
-}
-
 .ml-hero-section>.ml-hero-grid {
     position: relative;
     z-index: 1;
-}
-
-/* Interactive 3D Holographic Biometric Core Stage */
-.avenqra-3d-stage {
-    position: relative;
-    perspective: 1100px;
-    margin-bottom: 14px;
-}
-
-.avenqra-3d-card {
-    position: relative;
-    border-radius: 18px;
-    padding: 14px 16px;
-    background: linear-gradient(135deg, #0b1f3a 0%, #0f3a68 55%, #0284c7 100%);
-    color: #ffffff;
-    border: 1px solid rgba(125, 211, 252, 0.38);
-    box-shadow: 0 18px 38px -12px rgba(2, 132, 199, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    overflow: hidden;
-    transform-style: preserve-3d;
-    transform: rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg));
-    transition: transform 0.18s ease-out, box-shadow 0.25s ease;
-    will-change: transform;
-}
-
-.avenqra-3d-card::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(circle at var(--glare-x, 50%) var(--glare-y, 20%), rgba(255, 255, 255, 0.22), transparent 58%);
-    pointer-events: none;
-}
-
-.avenqra-3d-core {
-    position: relative;
-    width: 68px;
-    height: 68px;
-    flex-shrink: 0;
-    transform-style: preserve-3d;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.core-ring {
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    border: 2px solid rgba(56, 189, 248, 0.65);
-    box-shadow: 0 0 14px rgba(56, 189, 248, 0.35);
-    will-change: transform;
-}
-
-.core-ring-1 {
-    animation: coreSpinX 7s linear infinite;
-    border-color: rgba(125, 211, 252, 0.85) rgba(56, 189, 248, 0.15);
-}
-
-.core-ring-2 {
-    inset: 6px;
-    animation: coreSpinY 5.5s linear infinite reverse;
-    border-color: rgba(52, 211, 153, 0.75) transparent;
-}
-
-.core-ring-3 {
-    inset: 12px;
-    animation: coreSpinZ 9s linear infinite;
-    border-style: dashed;
-    border-color: rgba(255, 255, 255, 0.55);
-}
-
-@keyframes coreSpinX {
-    0% {
-        transform: rotateX(62deg) rotateY(18deg) rotateZ(0deg);
-    }
-
-    100% {
-        transform: rotateX(62deg) rotateY(18deg) rotateZ(360deg);
-    }
-}
-
-@keyframes coreSpinY {
-    0% {
-        transform: rotateX(-55deg) rotateY(32deg) rotateZ(0deg);
-    }
-
-    100% {
-        transform: rotateX(-55deg) rotateY(32deg) rotateZ(360deg);
-    }
-}
-
-@keyframes coreSpinZ {
-    0% {
-        transform: rotateZ(0deg);
-    }
-
-    100% {
-        transform: rotateZ(360deg);
-    }
-}
-
-.core-crystal {
-    width: 34px;
-    height: 34px;
-    border-radius: 11px;
-    background: linear-gradient(135deg, #38bdf8, #2563eb);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #ffffff;
-    box-shadow: 0 0 22px rgba(56, 189, 248, 0.85), inset 0 1px 2px rgba(255, 255, 255, 0.6);
-    transform: translateZ(18px);
-    animation: corePulseBeat 2.4s ease-in-out infinite;
-}
-
-@keyframes corePulseBeat {
-
-    0%,
-    100% {
-        transform: translateZ(18px) scale(1);
-    }
-
-    50% {
-        transform: translateZ(24px) scale(1.09);
-    }
-}
-
-.core-stage-meta {
-    min-width: 0;
-    flex: 1;
-    transform: translateZ(12px);
-}
-
-.core-stage-title {
-    font-size: 0.86rem;
-    font-weight: 850;
-    color: #ffffff;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    letter-spacing: 0.01em;
-}
-
-.core-live-badge {
-    font-size: 0.62rem;
-    font-weight: 800;
-    padding: 2px 7px;
-    border-radius: 999px;
-    background: rgba(16, 185, 129, 0.25);
-    color: #6ee7b7;
-    border: 1px solid rgba(52, 211, 153, 0.45);
-    letter-spacing: 0.04em;
-}
-
-.core-float-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    margin-top: 6px;
-}
-
-.core-float-pill {
-    font-size: 0.67rem;
-    font-weight: 700;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.13);
-    border: 1px solid rgba(255, 255, 255, 0.20);
-    color: #e0f2fe;
-    backdrop-filter: blur(6px);
-}
-
-/* 3D Subtle Hover Depth on Right Sign-In Card */
-.ml-quick-access-card {
-    transform-style: preserve-3d;
-    transition: transform 0.22s ease-out, box-shadow 0.25s ease !important;
-    will-change: transform;
 }
 
 /* Mobile Quick-Action Story Rail (hidden cleanly on desktop) */
@@ -16239,17 +15995,6 @@ body.portal-patient .ml-hero-buttons {
         font-size: 17px;
     }
 
-    /* Compact 3D Holo Core Card above Mobile Vault */
-    .avenqra-3d-card {
-        padding: 12px 14px !important;
-        border-radius: 16px !important;
-    }
-
-    .avenqra-3d-core {
-        width: 54px !important;
-        height: 54px !important;
-    }
-
     /* Floating Frosted-Glass Capsule Bottom Dock (Distinct App Look!) */
     .mobile-bottom-nav {
         position: fixed !important;
@@ -16340,13 +16085,6 @@ body.portal-patient .ml-hero-buttons {
 
 @media (prefers-reduced-motion: reduce) {
 
-    .hero-aurora-blob,
-    .core-ring,
-    .core-crystal {
-        animation: none !important;
-    }
-
-    .avenqra-3d-card,
     .ml-quick-access-card {
         transform: none !important;
     }
@@ -16396,33 +16134,6 @@ body.portal-patient .ml-hero-buttons {
     -webkit-mask-image: radial-gradient(circle at 50% 45%, black 35%, transparent 92%);
     pointer-events: none;
     z-index: 0;
-}
-
-/* Live 3D Particle Sphere + Neural Synapses Canvas */
-.hero-3d-canvas {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    z-index: 0;
-    opacity: 0.90;
-}
-
-/* Soft Translucent Aurora Blobs inside Luminous Azure Hero */
-#view-home .hero-aurora-blob.blob-1 {
-    opacity: 0.55;
-    background: radial-gradient(circle, rgba(56, 189, 248, 0.34), transparent 68%);
-}
-
-#view-home .hero-aurora-blob.blob-2 {
-    opacity: 0.45;
-    background: radial-gradient(circle, rgba(16, 185, 129, 0.24), transparent 68%);
-}
-
-#view-home .hero-aurora-blob.blob-3 {
-    opacity: 0.40;
-    background: radial-gradient(circle, rgba(99, 102, 241, 0.22), transparent 68%);
 }
 
 /* Frosted Azure Glass Tagline Pill */
@@ -16583,8 +16294,8 @@ body.portal-patient .ml-hero-buttons {
     color: #0284c7 !important;
 }
 
-/* Merged Luminous Frosted Pearl-Glass Right Panel (3D DNA Core + Sign-In Vault as ONE Unit) */
-#view-home .hero-right-3d-stack {
+/* Sign-in panel */
+#view-home .hero-sign-in {
     display: flex;
     flex-direction: column;
     border-radius: 22px !important;
@@ -16598,61 +16309,6 @@ body.portal-patient .ml-hero-buttons {
         inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
 }
 
-#view-home .avenqra-3d-stage {
-    margin-bottom: 0 !important;
-}
-
-#view-home .avenqra-3d-card {
-    padding: 15px 18px !important;
-    border-radius: 0 !important;
-    background: linear-gradient(135deg, rgba(224, 242, 254, 0.88) 0%, rgba(209, 250, 229, 0.58) 100%) !important;
-    border: none !important;
-    border-bottom: 1px solid rgba(2, 132, 199, 0.16) !important;
-    box-shadow: none !important;
-    backdrop-filter: none !important;
-    color: #0f2744 !important;
-}
-
-#view-home .core-stage-title {
-    color: #0f2744 !important;
-}
-
-#view-home .core-live-badge {
-    background: rgba(16, 185, 129, 0.15) !important;
-    color: #047857 !important;
-    border: 1px solid rgba(16, 185, 129, 0.35) !important;
-}
-
-#view-home .core-float-pill {
-    background: rgba(255, 255, 255, 0.88) !important;
-    border: 1px solid rgba(2, 132, 199, 0.22) !important;
-    color: #0369a1 !important;
-}
-
-#view-home .core-ring-1 {
-    border-color: rgba(2, 132, 199, 0.65) rgba(56, 189, 248, 0.15) !important;
-    box-shadow: 0 0 12px rgba(2, 132, 199, 0.22) !important;
-}
-
-#view-home .core-ring-2 {
-    border-color: rgba(16, 185, 129, 0.55) transparent !important;
-}
-
-.avenqra-3d-core {
-    width: 80px !important;
-    height: 80px !important;
-}
-
-.avenqra-dna-canvas {
-    position: relative;
-    width: 76px;
-    height: 76px;
-    z-index: 2;
-    pointer-events: none;
-    transform: translateZ(20px);
-}
-
-/* Seamless Light Frosted Form Body Inside Merged Card */
 #view-home .ml-hero-section .ml-quick-access-card {
     background: transparent !important;
     border: none !important;
@@ -16876,15 +16532,7 @@ body.portal-patient .ml-hero-buttons {
         padding: 10px 12px !important;
     }
 
-    #view-home .avenqra-3d-core {
-        width: 66px !important;
-        height: 66px !important;
-    }
 
-    .avenqra-dna-canvas {
-        width: 62px !important;
-        height: 62px !important;
-    }
 }
 
 @media (max-width: 640px) {
@@ -17146,48 +16794,9 @@ body.portal-patient .ml-hero-buttons {
         min-height: 48px !important;
     }
 
-    /* Unified Merged Right Glass Stack on Mobile */
-    #view-home .avenqra-3d-card {
-        padding: 11px 12px !important;
-        gap: 10px !important;
-    }
-
     #view-home .ml-hero-section .ml-quick-access-card {
         padding: 14px 14px 16px !important;
     }
-
-    #view-home .avenqra-3d-core {
-        width: 54px !important;
-        height: 54px !important;
-    }
-
-    .avenqra-dna-canvas {
-        width: 52px !important;
-        height: 52px !important;
-    }
-
-    .core-stage-title {
-        font-size: 0.78rem !important;
-    }
-
-    .core-float-pills {
-        flex-wrap: nowrap !important;
-        overflow-x: auto !important;
-        scrollbar-width: none !important;
-        margin-top: 4px !important;
-    }
-
-    .core-float-pills::-webkit-scrollbar {
-        display: none !important;
-    }
-
-    .core-float-pill {
-        white-space: nowrap !important;
-        font-size: 0.62rem !important;
-        padding: 2px 7px !important;
-    }
-
-    /* Merged glass vault padding kept tight without overriding transparent glass surface */
 
     /* Collapse ALL inline hardcoded multi-column HTML grids inside subviews & modals */
     main div[style*="grid-template-columns: 1.15fr"],
@@ -17377,3 +16986,86 @@ body.portal-patient .ml-hero-buttons {
 }
 
 #oq-error {color:#992d19;background:#fff0e5;padding:12px;border-radius:10px}
+
+/* Phone layout: keep the main controls in reach and let long labels wrap. */
+#view-home .ml-hero-section::before, #view-home .ml-hero-section::after {content:none!important}
+#view-home .ml-hero-grid > *, #view-home .hero-sign-in {min-width:0}
+#view-home .ml-hero-section .ml-hero-title {animation:none!important}
+@media screen and (max-width: 900px) {
+    html {scroll-padding-block:80px calc(96px + env(safe-area-inset-bottom))}
+    body {text-size-adjust:100%;-webkit-text-size-adjust:100%}
+    main, main > section, .card, .modal-dialog, .vault-form {min-width:0;box-sizing:border-box}
+    body :is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="hidden"]),select,textarea) {
+        min-width:0;max-width:100%;font-size:16px!important;box-sizing:border-box;scroll-margin-block:80px
+    }
+    body :is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="hidden"]),select,
+        .mobile-menu-toggle,.mobile-book-btn,.mobile-rail-chip,.mobile-drawer-link,.btn-primary,.btn-secondary,
+        .vault-submit-btn,.hospital-hero-tab-btn,.hero-demo-pill-btn,.modal-close-btn,.emergency-btn-primary,.emergency-btn-secondary) {
+        min-height:44px!important
+    }
+    :is(button,a,[role="button"]) {touch-action:manipulation}
+    .material-symbols-outlined {flex-shrink:0;width:1em;overflow:hidden;white-space:nowrap}
+    .mobile-nav-drawer {max-width:100vw!important;max-height:100dvh;overscroll-behavior:contain}
+    .mobile-bottom-nav {backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+    body .mobile-bottom-nav .mob-nav-btn {min-width:0!important;flex:1 1 0}
+    body .mobile-bottom-nav .mob-nav-btn .mob-nav-label {font-size:clamp(10px,2.8vw,12px)!important}
+    body:has(input:focus,textarea:focus,select:focus) .mobile-bottom-nav {display:none!important}
+    .modal-backdrop {padding:8px!important;box-sizing:border-box;max-height:100dvh;overscroll-behavior:contain}
+    .modal-backdrop > :is(.modal-dialog,.card), #hospital-gate-card {
+        max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important;
+        overflow-y:auto!important;overscroll-behavior:contain;max-width:100%!important
+    }
+    #hospital-gate-modal, .modal-backdrop, #view-home .hero-sign-in, #view-home .ml-quick-access-card {
+        backdrop-filter:none!important;-webkit-backdrop-filter:none!important
+    }
+    #view-home .ml-hero-section {background:linear-gradient(150deg,#e5f5ff,#f6fbff 65%,#ecfbf9)!important}
+    #view-home .ml-hero-section .ml-hero-grid {grid-template-columns:minmax(0,1fr)!important;gap:14px!important}
+    #view-home .ml-hero-section .ml-tagline {white-space:normal!important;max-width:100%;line-height:1.4;box-sizing:border-box}
+    #view-home .ml-hero-section .ml-hero-buttons {grid-template-columns:repeat(2,minmax(0,1fr))!important}
+    #view-home .ml-hero-section .ml-hero-buttons button[class] {
+        min-width:0!important;min-height:48px!important;white-space:normal!important;
+        text-transform:none!important;letter-spacing:normal!important;line-height:1.3!important;gap:6px!important
+    }
+    #view-home .ml-hero-section .ml-stats-strip {
+        display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;overflow:visible!important
+    }
+    #view-home .ml-hero-section .ml-stat-item {min-width:0!important;width:auto!important}
+    #view-home .ml-hero-section .ml-stat-label {font-size:0.68rem!important;white-space:normal!important}
+    #view-home .ml-hero-section .ml-stat-number {font-size:1rem!important}
+    #view-home .ml-hero-section .hospital-dept-grid {grid-template-columns:repeat(2,minmax(0,1fr))!important}
+    #view-home .ml-hero-section .hosp-dept-card {min-width:0!important;white-space:normal!important}
+    #view-home .ml-quick-access-card {transform:none!important}
+    #view-home :is(.ml-hero-section,.task-action-card,.security-vault-icon,.ml-stat-item) {animation:none!important;will-change:auto!important}
+    .emergency-alert-banner {max-height:none!important;height:auto!important;flex-wrap:wrap}
+    .emergency-buttons-wrap {flex-wrap:wrap;max-width:100%}
+    .emergency-ekg-tracer,.emergency-beacon-ring {display:none!important}
+    .table-wrapper,.table-responsive,.table-container,.results-table-wrap,.ops-table-wrapper {
+        overflow-x:auto;max-width:100%;overscroll-behavior-inline:contain
+    }
+}
+@media screen and (max-width: 374px) {
+    #view-home .ml-hero-section .ml-hero-buttons,
+    #view-home .ml-hero-section .hospital-dept-grid {grid-template-columns:minmax(0,1fr)!important}
+    #view-home .ml-hero-section .ml-hero-buttons button[class] {font-size:14px!important}
+}
+@media screen and (max-height: 500px) and (orientation:landscape) {
+    .mobile-bottom-nav {position:static!important;margin:10px auto!important}
+    #hospital-gate-modal {overflow-y:auto!important}
+}
+
+@media screen and (max-width: 768px) {
+    #view-sandbox #sandbox-nav {
+        display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr))!important;
+        gap:8px!important;overflow:visible!important;padding:0!important
+    }
+    #view-sandbox #sandbox-nav button.btn-secondary {
+        width:100%!important;min-width:0!important;white-space:normal!important;
+        padding:10px 6px!important;line-height:1.35!important;justify-content:center
+    }
+    #view-home .ml-hero-section .ml-stats-strip {display:none!important}
+    #view-home .ml-hero-section .ml-hero-buttons button[class] {font-size:14px!important}
+    #view-home .ml-hero-section .ml-hero-desc {margin-bottom:14px!important;font-size:14px!important}
+    #view-home .ml-hero-section .ml-hero-buttons {margin-bottom:0!important}
+    #view-home .ml-hero-section .hero-badge-row {margin-bottom:4px!important}
+    #view-home .hero-sign-in {box-shadow:0 4px 14px #1251750d!important}
+}
