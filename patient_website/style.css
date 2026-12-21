@@ -17310,3 +17310,70 @@ body.portal-patient .ml-hero-buttons {
         transition-duration: .01ms !important;
     }
 }
+
+/* Outpatient waiting board */
+#opd-queue-modal {
+    --ink:#102f49; --muted:#476179; --line:#d5e3ed;
+    width:min(1030px,96vw); max-width:100vw; height:min(860px,94dvh); max-height:100dvh;
+    margin:auto; padding:0; border:0; border-radius:20px; overflow:hidden;
+    color:var(--ink); background:#f2f7fb; font:500 14px/1.45 system-ui,sans-serif;
+    box-shadow:0 26px 90px #061e3940;
+}
+#opd-queue-modal::backdrop {background:#081f38b3}
+#opd-queue-modal[open] {display:flex;flex-direction:column}
+#opd-queue-modal:fullscreen {width:100%;height:100%;border-radius:0;font-size:1.3rem}
+#opd-queue-modal [hidden] {display:none!important}
+#opd-queue-modal :is(button,input,select) {
+    font:inherit;min-width:0;min-height:41px;border:1px solid #bfd1df;background:white;
+    color:var(--ink);padding:8px 12px;border-radius:10px;max-width:100%;width:auto;margin:0
+}
+#opd-queue-modal button {cursor:pointer;font-weight:650}
+#opd-queue-modal button:hover {background:#e2f3ff;color:#074b85}
+#opd-queue-modal button:disabled {opacity:.55;cursor:wait}
+#opd-queue-modal :focus-visible {outline:3px solid #36a6f7;outline-offset:2px}
+#opd-queue-modal .oq-top,.oq-line,.oq-row {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#opd-queue-modal .oq-top {padding:18px 24px;background:#0c304d;color:white}
+.oq-top>div,.oq-line>:first-child,.oq-row>div {margin-right:auto}
+#opd-queue-modal .oq-top button {background:#ffffff12;border-color:#ffffff45;color:white}
+#opd-queue-modal .oq-top button:hover {background:#ffffff30}
+.oq-top small {letter-spacing:.13em;color:#8fdfed;font-weight:750}
+#opd-queue-modal h2,#opd-queue-modal h3 {margin:0;color:inherit;line-height:1.25}
+#opd-queue-modal h2 {font-size:1.6em}
+.oq-content {overflow:auto;overscroll-behavior:contain;padding:16px 24px 28px}
+.oq-line {margin-bottom:14px}
+#oq-sync {color:var(--muted);font-size:.9em}
+#oq-sync[data-failed="true"] {color:#a43715;font-weight:700}
+#oq-mine,#oq-receipt,#oq-walk {padding:15px;border:1px solid #a6dbd2;background:#e1f8f2;color:#07594d;border-radius:12px;margin-bottom:16px}
+#oq-receipt button {margin-left:10px}
+#oq-counts,#oq-rooms {display:grid;gap:12px;margin-bottom:18px;grid-template-columns:repeat(3,1fr)}
+#oq-counts div {background:#e2edf7;padding:10px 14px;border-radius:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#oq-counts strong {font-size:1.5em}
+#oq-rooms {grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr))}
+#oq-rooms article,#oq-list {background:white;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+#oq-rooms article {padding:16px;border-top:4px solid #7ba4bf}
+#oq-rooms article.oq-active {border-top-color:#009588}
+#oq-rooms strong {display:block;font-size:2em;letter-spacing:-.03em;color:#00736b}
+#oq-rooms p,.oq-row small {display:block;margin:4px 0;color:var(--muted);overflow-wrap:anywhere}
+#oq-rooms button,#oq-form button {background:#0767ba;color:white;border:0;margin-top:8px;width:100%}
+#oq-rooms button:hover,#oq-form button:hover {background:#064a85}
+#oq-search {flex:1 1 190px}
+#oq-form {margin:12px 0 0}
+#oq-form input,#oq-form select {flex:1 1 140px}
+#oq-walk summary {cursor:pointer;font-weight:700}
+.oq-row {padding:12px 16px;border-bottom:1px solid var(--line)}
+.oq-row:last-child {border:none}
+.oq-row b {min-width:65px;font-size:1.1em}
+.oq-row span {color:#395571;background:#edf4fa;padding:5px 10px;border-radius:18px;font-size:.9em}
+.oq-row.oq-active span {background:#d8f6ed;color:#056456}
+@media(max-width:620px){
+    #opd-queue-modal {height:100dvh;width:100vw;border-radius:0;font-size:13px}
+    #opd-queue-modal .oq-top,.oq-content {padding:12px}
+    .oq-top>div {width:100%}
+    #oq-close {margin-left:auto!important}
+    #oq-counts {gap:6px}
+    #oq-counts div {padding:8px;gap:2px;display:block}
+    #oq-counts strong {display:block}
+    .oq-row {padding:10px}
+}
+
+#oq-error {color:#992d19;background:#fff0e5;padding:12px;border-radius:10px}

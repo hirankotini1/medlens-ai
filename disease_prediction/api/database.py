@@ -1988,7 +1988,7 @@ def register_patient_appointment (data :Dict [str ,Any ])->Dict [str ,Any ]:
             data.get("emergency_contact") or "",
             dept_val,
             data.get("doctor_name") or data.get("doctor") or default_doc,
-            data.get("appointment_date") or datetime.now().strftime("%Y-%m-%d"),
+            data.get("appointment_date") or opd_today(),
             data.get("time_slot") or data.get("appointment_time") or "10:00 AM - 10:30 AM",
             data.get("reason_for_visit") or data.get("reason") or data.get("symptoms") or "General Clinical Consultation",
             1 if (data.get("has_insurance") or data.get("insurance_covered")) else 0,
@@ -2727,6 +2727,12 @@ def get_voice_transcripts(case_id: str) -> List[Dict[str, Any]]:
 # INTERLINKED OPD QUEUE, PRESCRIPTIONS & TELECONSULTATION HELPERS
 # ==============================================================================
 
+def opd_today():
+    """OPD dates follow the hospital clock in India, including on UTC hosts."""
+    from datetime import timezone
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+
+
 OPD_ROOM_MAP = {
     "101": {"room": "101", "prefix": "A", "dept": "General Medicine", "doctor": "Dr. Priya Sharma, MD"},
     "104": {"room": "104", "prefix": "C", "dept": "Cardiology", "doctor": "Dr. Rajiv Menon, DM"},
@@ -2844,7 +2850,12 @@ def get_live_opd_queue(
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM patient_appointments ORDER BY id ASC")
+        day = opd_today()
+        cursor.execute("""
+            SELECT * FROM patient_appointments WHERE appointment_date = ?
+            AND lower(trim(status)) NOT IN ('cancelled', 'canceled', 'no show', 'no-show')
+            ORDER BY id ASC
+        """, (day,))
         rows = [dict(r) for r in cursor.fetchall()]
 
         rooms_out: Dict[str, Any] = {}
@@ -2912,6 +2923,8 @@ def get_live_opd_queue(
         total_serving = 0
         total_completed = 0
         for r_num, b in rooms_out.items():
+            for position, waiting in enumerate(b["waiting"], 1):
+                waiting["queue_position"] = position
             b["waiting_count"] = len(b["waiting"])
             b["completed_count"] = len(b["completed"])
             total_waiting += b["waiting_count"]
@@ -2924,7 +2937,10 @@ def get_live_opd_queue(
         if target_pid:
             pat_items = [q for q in queue_flat if str(q["patient_id"]).upper() == str(target_pid).upper()]
             if pat_items:
-                latest = pat_items[-1]
+                latest = min(pat_items, key=lambda item: (
+                    0 if item is rooms_out[item["room_number"]]["now_serving"] else
+                    1 if item.get("queue_position") else 2
+                ))
                 r_b = rooms_out.get(latest["room_number"], {})
                 pos = None
                 for idx, w in enumerate(r_b.get("waiting", []), start=1):
@@ -2945,18 +2961,14 @@ def get_live_opd_queue(
             else:
                 active_ticker = f"All scheduled OPD checkups completed ({total_completed} completed today)."
 
-        # Return queue ordered with active/waiting first, completed newest-first
-        def _sort_key(q):
-            st = q["status"].lower()
-            if "consult" in st or "serving" in st:
-                return (0, q["appointment_id"])
-            if st in ("confirmed", "waiting", "pending"):
-                return (1, q["appointment_id"])
-            return (2, q["appointment_id"])
-
-        queue_flat.sort(key=_sort_key)
-
+        # Stable sort preserves registration order inside each state.
+        queue_flat.sort(key=lambda item: (
+            0 if item is rooms_out[item["room_number"]]["now_serving"] else
+            1 if item.get("queue_position") else 2
+        ))
         return {
+            "date": day,
+            "can_manage": not public_safe,
             "rooms": rooms_out,
             "queue": queue_flat,
             "counts": {
@@ -2983,7 +2995,7 @@ def update_appointment_status(appointment_id: str, new_status: str, doctor_notes
             return None
 
         now = datetime.now().isoformat()
-        completed_at = now if new_status.lower() == "completed" else row["completed_at"]
+        completed_at = now if new_status.lower() == "completed" else None
         notes_val = doctor_notes if doctor_notes is not None else (row["doctor_notes"] or "")
         cursor.execute(
             "UPDATE patient_appointments SET status = ?, completed_at = ?, doctor_notes = ? WHERE appointment_id = ?",
@@ -2991,45 +3003,43 @@ def update_appointment_status(appointment_id: str, new_status: str, doctor_notes
         )
         conn.commit()
         cursor.execute("SELECT * FROM patient_appointments WHERE appointment_id = ?", (appointment_id,))
-        return dict(cursor.fetchone())
+        updated = dict(cursor.fetchone())
+        updated.pop("access_pin_hash", None)
+        updated.pop("access_pin", None)
+        return updated
     finally:
         conn.close()
 
 
 def call_next_opd_patient(room_number: str) -> Dict[str, Any]:
-    """Marks current 'In Consultation' in room as 'Completed' and promotes next waiting patient."""
+    """Claim one waiting token atomically. Never finish a visit implicitly."""
+    if room_number not in OPD_ROOM_MAP:
+        raise ValueError("Unknown OPD room.")
     conn = get_db_connection()
     try:
-        cursor = conn.cursor()
-        now = datetime.now().isoformat()
-        r_num, pfx, doc_name = resolve_opd_room(None, room_number)
-
-        cursor.execute("""
-        UPDATE patient_appointments
-        SET status = 'Completed', completed_at = ?
-        WHERE room_number = ? AND LOWER(status) IN ('in consultation', 'serving', 'active')
-        """, (now, r_num))
-
-        cursor.execute("""
-        SELECT * FROM patient_appointments
-        WHERE room_number = ? AND LOWER(status) IN ('confirmed', 'waiting', 'pending')
-        ORDER BY id ASC LIMIT 1
-        """, (r_num,))
-        next_row = cursor.fetchone()
-        called = None
-        if next_row:
-            cursor.execute(
-                "UPDATE patient_appointments SET status = 'In Consultation' WHERE appointment_id = ?",
-                (next_row["appointment_id"],)
-            )
-            cursor.execute("SELECT * FROM patient_appointments WHERE appointment_id = ?", (next_row["appointment_id"],))
-            called = dict(cursor.fetchone())
+        conn.execute("BEGIN IMMEDIATE")
+        scope = (room_number, opd_today())
+        active = conn.execute("""
+            SELECT 1 FROM patient_appointments WHERE room_number=? AND appointment_date=?
+            AND lower(trim(status)) IN ('in consultation','in_consultation','serving','active')
+        """, scope).fetchone()
+        if active:
+            raise ValueError("Finish the current consultation before calling another token.")
+        row = conn.execute("""
+            SELECT appointment_id, token_number, doctor_name FROM patient_appointments
+            WHERE room_number=? AND appointment_date=?
+            AND lower(trim(status)) IN ('confirmed','waiting','pending')
+            ORDER BY id LIMIT 1
+        """, scope).fetchone()
+        if not row:
+            raise ValueError("Nobody is waiting in this room.")
+        conn.execute("UPDATE patient_appointments SET status='In Consultation' WHERE appointment_id=?",
+                     (row["appointment_id"],))
         conn.commit()
     finally:
         conn.close()
-
-    queue_state = get_live_opd_queue()
-    return {"called": called, "room": r_num, "doctor": doc_name, "queue": queue_state}
+    queue = get_live_opd_queue()
+    return {"called": dict(row), "room": room_number, "doctor": row["doctor_name"], "queue": queue}
 
 
 def issue_walkin_opd_token(
@@ -3038,7 +3048,9 @@ def issue_walkin_opd_token(
     department: Optional[str] = None,
     patient_id: Optional[str] = None,
     phone: Optional[str] = None,
-    reason: Optional[str] = None
+    reason: Optional[str] = None,
+    age: int = 0,
+    gender: str = "Unspecified",
 ) -> Dict[str, Any]:
     """Creates a real walk-in patient appointment with a sequential OPD room token."""
     r_num, _, default_doc = resolve_opd_room(department, room_number)
@@ -3046,9 +3058,10 @@ def issue_walkin_opd_token(
     payload = {
         "patient_id": patient_id,
         "full_name": patient_name or "Walk-In Patient",
-        "age": 32,
-        "gender": "Unspecified",
-        "phone": phone or "+91-9000000000",
+        "age": age,
+        "gender": gender,
+        "phone": phone or "",
+        "appointment_date": opd_today(),
         "department": dept_name,
         "doctor_name": default_doc,
         "room_number": r_num,

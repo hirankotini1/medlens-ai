@@ -644,6 +644,8 @@ class OpdCallNextRequest(BaseModel):
 
 class OpdWalkInRequest(BaseModel):
     patient_name: str
+    age: int
+    gender: str = "Unspecified"
     room_number: str = "101"
     department: Optional[str] = None
     patient_id: Optional[str] = None
@@ -717,15 +719,22 @@ def get_live_opd_queue_endpoint(
 
 @app.post("/api/opd/call-next", tags=["OPD Waiting Tracker"])
 def post_opd_call_next(req: OpdCallNextRequest, auth: Dict[str, Any] = Depends(require_admin)):
-    """Completes current patient in room and calls next waiting token (staff authorized)."""
-    return db.call_next_opd_patient(req.room_number)
+    """Call the first waiting token for today's room."""
+    try:
+        return db.call_next_opd_patient(req.room_number)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.post("/api/opd/walk-in", tags=["OPD Waiting Tracker"])
 def post_opd_walkin(req: OpdWalkInRequest, auth: Dict[str, Any] = Depends(require_admin)):
     """Issues a real walk-in OPD appointment and token persisted in SQLite (staff authorized)."""
+    if not req.patient_name.strip() or not 0 <= req.age <= 120 or req.room_number not in db.OPD_ROOM_MAP:
+        raise HTTPException(status_code=422, detail="Enter a name, age and valid room.")
     return db.issue_walkin_opd_token(
-        patient_name=req.patient_name,
+        patient_name=req.patient_name.strip(),
+        age=req.age,
+        gender=req.gender,
         room_number=req.room_number,
         department=req.department,
         patient_id=req.patient_id,

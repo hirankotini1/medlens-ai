@@ -122,7 +122,7 @@
 
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
         rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261221_1">
+    <link rel="stylesheet" href="style.css?v=20261221_3">
     <script>window.AVENQRA_PORTAL_MODE = "patient";</script>
 </head>
 
@@ -4805,188 +4805,47 @@
          LIVE OPD TOKEN QUEUE & HOSPITAL SIGNAGE BOARD
          ========================================================================== -->
 
-    <div id="opd-queue-modal" class="modal-backdrop"
-        style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(8px); z-index: 99999; align-items: center; justify-content: center; padding: 16px;"
-        onclick="if(event.target === this) closeOpdQueueBoardModal()">
-        <div class="modal-dialog opd-queue-dialog">
-            <!-- Signage Board Top Banner -->
-            <div class="opd-signage-header">
-                <div class="opd-signage-title">
-                    <h2>AVENQRA APEX HOSPITAL &bull; LIVE OPD QUEUE SIGNAGE</h2>
-                    <p>Real-Time Outpatient Token Tracking &bull; NABH Patient Waiting Room Broadcast</p>
-                </div>
-                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                    <button type="button" class="btn-primary" onclick="toggleOpdFullscreen()"
-                        style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25); padding: 6px 12px; font-size: 0.80rem; display: inline-flex; align-items: center; gap: 6px;"
-                        title="Toggle Fullscreen Waiting Room TV Mode">
-                        <span class="material-symbols-outlined" style="font-size: 17px;">fullscreen</span> Fullscreen TV
-                    </button>
-                    <button type="button" class="btn-primary" onclick="playHospitalChime()"
-                        style="background: #0284c7; padding: 6px 14px; font-size: 0.80rem; display: inline-flex; align-items: center; gap: 6px;"
-                        title="Test Hospital Chime Announcement">
-                        <span class="material-symbols-outlined" style="font-size: 18px;">volume_up</span> Play Chime
-                    </button>
-                    <button type="button" onclick="closeOpdQueueBoardModal()"
-                        style="background: rgba(255,255,255,0.15); border: none; color: #ffffff; border-radius: 8px; font-size: 20px; cursor: pointer; padding: 4px 10px;">&times;</button>
-                </div>
-            </div>
-
-            <!-- Ticker Audio Broadcast Notification -->
-            <div class="opd-ticker-announcement" id="opd-ticker-banner">
-                <span class="material-symbols-outlined" style="color: #fbbf24;">campaign</span>
-                <span id="opd-ticker-text">Loading live OPD waiting queue...</span>
-            </div>
-
-            <!-- Highlighted Personal / Synced Status Banner -->
-            <div id="opd-my-status-banner"
-                style="display: none; margin: 10px 20px 0 20px; padding: 10px 14px; border-radius: 10px; background: rgba(14, 165, 233, 0.16); border: 1px solid rgba(56, 189, 248, 0.45); color: #e0f2fe; font-size: 0.84rem; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-            </div>
-
-            <!-- Quick Walk-In Token Dispatch Bar -->
-            <div class="opd-quick-issue-bar staff-only-control">
-                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                    <span class="material-symbols-outlined" style="color: #38bdf8; font-size: 20px;">person_add</span>
-                    <span style="font-size: 0.82rem; font-weight: 700; color: #f1f5f9;">Issue Walk-In OPD Token:</span>
-                    <input type="text" id="opd-new-patient-name" placeholder="Patient Name (e.g. Vikram Singh)"
-                        style="background: #0f172a; border: 1px solid #334155; color: #fff; padding: 5px 12px; border-radius: 6px; font-size: 0.80rem;">
-                    <select id="opd-new-room"
-                        style="background: #0f172a; border: 1px solid #334155; color: #fff; padding: 5px 12px; border-radius: 6px; font-size: 0.80rem;">
-                        <option value="101">Room 101 - General Medicine</option>
-                        <option value="104">Room 104 - Cardiology</option>
-                        <option value="202">Room 202 - Neurology</option>
-                        <option value="305">Room 305 - Pediatrics</option>
-                    </select>
-                    <button type="button" class="btn-primary" onclick="issueWalkInOpdToken()"
-                        style="background: #0284c7; padding: 5px 14px; font-size: 0.80rem; font-weight: 700;">
-                        <span>+ Issue Token</span>
-                    </button>
-                </div>
-                <div style="font-size: 0.74rem; color: #94a3b8;">
-                    Audio Broadcast: <span id="opd-audio-status" style="color: #10b981; font-weight: 700;">● Active
-                        Speech + Chimes</span>
-                </div>
-            </div>
-
-            <!-- 4 Specialty Consultation Rooms -->
-            <div class="opd-rooms-grid">
-                <!-- Room 101 -->
-                <div class="opd-room-card" id="room-card-101">
-                    <div>
-                        <div class="opd-room-num">Room 101 &bull; General Medicine</div>
-                        <div class="opd-doc-title">Dr. Priya Sharma, MD</div>
-                    </div>
-                    <div class="opd-serving-box" id="serving-box-101">
-                        <div class="opd-serving-label">Now Serving</div>
-                        <div class="opd-serving-token" id="opd-token-101">#A-14</div>
-                    </div>
-                    <div class="opd-next-list">
-                        <div class="opd-next-item"><span id="opd-next1-101">Next: #A-15</span><span
-                                style="color: #38bdf8;">Est: 6m</span></div>
-                        <div class="opd-next-item"><span id="opd-next2-101">Next: #A-16</span><span
-                                style="color: #94a3b8;">Est: 18m</span></div>
-                    </div>
-                    <button type="button" class="opd-call-btn staff-only-control"
-                        onclick="callNextOpdToken('101', 'Dr. Priya Sharma', 'General Medicine')">
-                        <span class="material-symbols-outlined" style="font-size: 15px;">campaign</span> Call Next
-                        Patient
-                    </button>
-                </div>
-
-                <!-- Room 104 -->
-                <div class="opd-room-card" id="room-card-104">
-                    <div>
-                        <div class="opd-room-num">Room 104 &bull; Cardiology</div>
-                        <div class="opd-doc-title">Dr. Rajiv Menon, DM</div>
-                    </div>
-                    <div class="opd-serving-box" id="serving-box-104"
-                        style="border-color: #38bdf8; box-shadow: 0 0 15px rgba(56,189,248,0.2);">
-                        <div class="opd-serving-label" style="color: #38bdf8;">Now Serving</div>
-                        <div class="opd-serving-token" id="opd-token-104">#C-08</div>
-                    </div>
-                    <div class="opd-next-list">
-                        <div class="opd-next-item"><span id="opd-next1-104">Next: #C-09</span><span
-                                style="color: #38bdf8;">Est: 14m</span></div>
-                        <div class="opd-next-item"><span id="opd-next2-104">Next: #C-10</span><span
-                                style="color: #94a3b8;">Est: 28m</span></div>
-                    </div>
-                    <button type="button" class="opd-call-btn staff-only-control"
-                        onclick="callNextOpdToken('104', 'Dr. Rajiv Menon', 'Cardiology')">
-                        <span class="material-symbols-outlined" style="font-size: 15px;">campaign</span> Call Next
-                        Patient
-                    </button>
-                </div>
-
-                <!-- Room 202 -->
-                <div class="opd-room-card" id="room-card-202">
-                    <div>
-                        <div class="opd-room-num">Room 202 &bull; Neurology</div>
-                        <div class="opd-doc-title">Dr. Sunita Rao, DM</div>
-                    </div>
-                    <div class="opd-serving-box" id="serving-box-202">
-                        <div class="opd-serving-label">Now Serving</div>
-                        <div class="opd-serving-token" id="opd-token-202">#N-05</div>
-                    </div>
-                    <div class="opd-next-list">
-                        <div class="opd-next-item"><span id="opd-next1-202">Next: #N-06</span><span
-                                style="color: #38bdf8;">Est: 10m</span></div>
-                        <div class="opd-next-item"><span id="opd-next2-202">Next: #N-07</span><span
-                                style="color: #94a3b8;">Est: 22m</span></div>
-                    </div>
-                    <button type="button" class="opd-call-btn staff-only-control"
-                        onclick="callNextOpdToken('202', 'Dr. Sunita Rao', 'Neurology')">
-                        <span class="material-symbols-outlined" style="font-size: 15px;">campaign</span> Call Next
-                        Patient
-                    </button>
-                </div>
-
-                <!-- Room 305 -->
-                <div class="opd-room-card" id="room-card-305">
-                    <div>
-                        <div class="opd-room-num">Room 305 &bull; Pediatrics</div>
-                        <div class="opd-doc-title">Dr. Anand Verma, MD</div>
-                    </div>
-                    <div class="opd-serving-box" id="serving-box-305"
-                        style="border-color: #a855f7; box-shadow: 0 0 15px rgba(168,85,247,0.2);">
-                        <div class="opd-serving-label" style="color: #a855f7;">Now Serving</div>
-                        <div class="opd-serving-token" id="opd-token-305">#P-11</div>
-                    </div>
-                    <div class="opd-next-list">
-                        <div class="opd-next-item"><span id="opd-next1-305">Next: #P-12</span><span
-                                style="color: #38bdf8;">Est: 8m</span></div>
-                        <div class="opd-next-item"><span id="opd-next2-305">Next: #P-13</span><span
-                                style="color: #94a3b8;">Est: 19m</span></div>
-                    </div>
-                    <button type="button" class="opd-call-btn staff-only-control"
-                        onclick="callNextOpdToken('305', 'Dr. Anand Verma', 'Pediatrics')">
-                        <span class="material-symbols-outlined" style="font-size: 15px;">campaign</span> Call Next
-                        Patient
-                    </button>
-                </div>
-            </div>
-
-            <!-- Live Checkup Completion Feed (Interlinked with Doctor Desk) -->
-            <div id="opd-live-status-feed"
-                style="background: #0b1324; padding: 14px 24px; border-top: 1px solid #1e293b; color: #e2e8f0; max-height: 220px; overflow-y: auto;">
-                <div
-                    style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
-                    <strong
-                        style="font-size: 0.82rem; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.04em;">🩺
-                        Live Checkup Status (Synced With Doctor Desk)</strong>
-                    <div id="opd-queue-summary-pills"
-                        style="display: flex; gap: 8px; font-size: 0.74rem; font-weight: 700;"></div>
-                </div>
-                <div id="opd-live-status-rows"
-                    style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px;"></div>
-            </div>
-
-            <!-- Signage Footer Info -->
-            <div
-                style="background: #0f172a; padding: 12px 24px; border-top: 1px solid #1e293b; display: flex; justify-content: space-between; align-items: center; font-size: 0.76rem; color: #64748b; flex-wrap: wrap; gap: 8px;">
-                <div>💡 <em>Doctor updates (In Consultation / Checkup Completed) reflect here automatically.</em></div>
-                <div>Status: <span style="color: #10b981; font-weight: 700;">● Live Database Sync</span></div>
-            </div>
+    <dialog id="opd-queue-modal" aria-labelledby="oq-title">
+        <div class="oq-top">
+            <div><small>OUTPATIENT SERVICES</small><h2 id="oq-title">Waiting queue</h2></div>
+            <button type="button" id="oq-sound" aria-pressed="false">Sound off</button>
+            <button type="button" id="oq-tv">Full screen</button>
+            <button type="button" id="oq-close" aria-label="Close waiting queue" autofocus>&times;</button>
         </div>
-    </div>
+        <div class="oq-content">
+            <div class="oq-line">
+                <span id="oq-sync" role="status">Connecting…</span>
+                <button type="button" id="oq-signin" hidden>Staff sign-in to manage queue</button>
+                <button type="button" id="oq-refresh">Refresh</button>
+            </div>
+            <p id="oq-error" role="alert" hidden></p>
+            <div id="oq-mine" role="status" hidden></div>
+            <div id="oq-counts"></div>
+            <div class="oq-line oq-tools">
+                <select id="oq-room" aria-label="Filter by room"><option value="">All rooms</option></select>
+                <input id="oq-search" type="search" placeholder="Find your token, e.g. A-02" aria-label="Find a token" autocomplete="off">
+                <button id="oq-clear" type="button">Reset</button>
+            </div>
+            <div id="oq-rooms"></div>
+            <details id="oq-walk" hidden>
+                <summary>Register a walk-in</summary>
+                <form id="oq-form" class="oq-line">
+                    <input name="patient_name" required maxlength="90" placeholder="Patient name" aria-label="Patient name">
+                    <input name="age" required type="number" min="0" max="120" placeholder="Age" aria-label="Age in years">
+                    <select name="room_number" aria-label="Walk-in room" required></select>
+                    <button type="submit">Issue token</button>
+                </form>
+            </details>
+            <div id="oq-receipt" hidden></div>
+            <div class="oq-line"><h3>Today's tokens</h3>
+                <select id="oq-state" aria-label="Filter tokens by status">
+                    <option value="">All statuses</option><option>Waiting</option>
+                    <option>In consultation</option><option>Completed</option>
+                </select>
+            </div>
+            <div id="oq-list"></div>
+        </div>
+    </dialog>
 
 
     <div id="share-pin-modal-overlay" class="share-pin-modal-overlay" onclick="closeSharePinModal(event)">
@@ -5329,6 +5188,7 @@
             </div>
             <div class="modal-footer"
                 style="display: flex; justify-content: space-between; align-items: center; padding: 14px 24px;">
+                <button type="button" class="btn-secondary" id="oq-track" hidden>Track token</button>
                 <button type="button" class="btn-secondary" onclick="printAppointmentSlip()">
                     <span class="material-symbols-outlined" style="font-size: 18px;">print</span> Print Slip
                 </button>
@@ -5465,7 +5325,7 @@
         <span class="floating-help-text">Help &amp; Demos</span>
     </div>
 
-    <script src="app.js?v=20261221_2"></script>
+    <script src="app.js?v=20261221_3"></script>
     <script src="voice_service.js?v=20260920_v1"></script>
     <script src="case_taking.js?v=20260920_v1"></script>
     <script src="voice_case_taking.js?v=20260920_v1"></script>

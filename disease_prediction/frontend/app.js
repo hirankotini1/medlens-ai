@@ -502,6 +502,7 @@ function restoreSessionAuth() {
 }
 
 function clearReportSession() {
+    closeOpdQueueBoardModal();
     if (document.getElementById('anl-file-input')) resetAnalyzerUpload();
     for (const type of ['baseline', 'current']) {
         compareFiles[type] = null;
@@ -5962,8 +5963,11 @@ async function loadPatientAppointments(patientId) {
         const appointments = await safeJson(res);
         const active = (Array.isArray(appointments) ? appointments : []).filter(a => {
             const st = (a.status || '').toLowerCase();
-            return st !== 'cancelled' && st !== 'completed';
-        });
+            return a.appointment_date >= localBookingDate() &&
+                !['cancelled', 'canceled', 'no show', 'no-show', 'completed', 'done', 'discharged'].includes(st);
+        }).sort((a, b) => a.appointment_date.localeCompare(b.appointment_date) ||
+            Number(b.status === 'In Consultation') - Number(a.status === 'In Consultation') || a.id - b.id);
+        if (btnEl) btnEl.onclick = openPatientRegistrationModal;
 
         if (aptStat) aptStat.innerText = active.length;
 
@@ -5972,7 +5976,11 @@ async function loadPatientAppointments(patientId) {
             if (titleEl) titleEl.innerText = nextApt.reason_for_visit || nextApt.department || 'Clinical Consultation';
             if (metaEl) metaEl.innerText = `${nextApt.doctor_name || 'Consultant Specialist'} • ${nextApt.appointment_date || ''} ${nextApt.time_slot || ''}`.trim();
             if (statusEl) statusEl.innerHTML = `<span style="font-size: 0.82rem; font-weight: 700; color: #059669;">📅 ${nextApt.status || 'Confirmed'}</span>`;
-            if (btnEl) btnEl.innerText = 'Manage →';
+            if (btnEl) {
+                const today = nextApt.appointment_date === localBookingDate();
+                btnEl.innerText = today ? 'Track token ' + (nextApt.token_number || '') : 'Book another visit';
+                if (today) btnEl.onclick = () => openOpdQueueBoardModal(nextApt.token_number);
+            }
         } else {
             if (titleEl) titleEl.innerText = 'No Scheduled Appointments';
             if (metaEl) metaEl.innerText = 'You have no upcoming clinical consultations.';
@@ -7783,9 +7791,11 @@ let bookingPending = false;
 try { localStorage.removeItem('medlens_last_registered_patient'); } catch {}
 
 function localBookingDate() {
-    const date = new Date();
-    return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'),
-        String(date.getDate()).padStart(2, '0')].join('-');
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(new Date());
+    const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    return [fields.year, fields.month, fields.day].join('-');
 }
 
 function openPatientRegistrationModal() {
@@ -8037,6 +8047,16 @@ async function handlePatientRegistrationSubmit(event) {
         lastRegisteredAppointment = { patient_id: assignedPatId, access_pin: assignedPin };
 
         // Populate Success Slip
+        const track = document.getElementById('oq-track');
+        if (track) {
+            const visit = data.appointment || data;
+            track.hidden = !visit.token_number || appointmentDate !== localBookingDate();
+            track.onclick = () => {
+                if (assignedPin && !confirm('Save your patient ID and temporary PIN before closing this slip. Open the queue?')) return;
+                closeAppointmentSuccessModal();
+                openOpdQueueBoardModal(visit.token_number);
+            };
+        }
         const slipAptId = document.getElementById('slip-apt-id');
         if (slipAptId) {
             const appointment = data.appointment || data;
@@ -8092,6 +8112,11 @@ async function handlePatientRegistrationSubmit(event) {
 
 function closeAppointmentSuccessModal() {
     lastRegisteredAppointment = null;
+    const track = document.getElementById('oq-track');
+    if (track) {
+        track.onclick = null;
+        track.hidden = true;
+    }
     const modal = document.getElementById('modal-appointment-success');
     if (modal) {
         modal.style.display = 'none';
@@ -8717,16 +8742,8 @@ async function dischargeInpatient(admissionId, patientName, bedId, bedTier, pati
 // ---------------------------------------------------------
 
 function openPatientRegisterModal() {
-    const modal = document.getElementById('modal-patient-registration');
-    if (modal) modal.style.display = 'flex';
+    openPatientRegistrationModal();
 }
-
-function closePatientRegistrationModal() {
-    const modal = document.getElementById('modal-patient-registration');
-    if (modal) modal.style.display = 'none';
-}
-
-
 
 function showAppointmentSlip(info) {
     const modal = document.getElementById('modal-appointment-success');
@@ -8745,10 +8762,7 @@ function showAppointmentSlip(info) {
     modal.style.display = 'flex';
 }
 
-function closeAppointmentSuccessModal() {
-    const modal = document.getElementById('modal-appointment-success');
-    if (modal) modal.style.display = 'none';
-}
+
 
 // ---------------------------------------------------------
 // 5. LAB STAFF WORKSPACE & RESULT UPDATES
@@ -10352,7 +10366,7 @@ function populateClinicalPatientSelect(selectId, selectedPid) {
     const options = [];
 
     queueList.forEach(q => {
-        if (!seen.has(q.patient_id)) {
+        if (q.patient_id && q.patient_id !== 'REDACTED' && !seen.has(q.patient_id)) {
             seen.add(q.patient_id);
             options.push({
                 id: q.patient_id,
@@ -11108,213 +11122,265 @@ window.schedulePillReminders = schedulePillReminders;
 
 
 // 3. LIVE DATABASE-LINKED OPD WAITING TRACKER (SYNCED WITH DOCTOR DESK)
-var opdQueuePollInterval = null;
+const oq = id => document.getElementById('oq-' + id);
+const opdBoard = document.getElementById('opd-queue-modal');
+let opdTimer, opdRequest, opdData, opdBusy = false, opdSound = false, opdStale = false;
+let opdSession = 0, previousOverflow = '';
 
-async function openOpdQueueBoardModal() {
-    var modal = document.getElementById('opd-queue-modal');
-    if (!modal) return;
-    modal.style.display = 'flex';
+function openOpdQueueBoardModal(token = '') {
+    if (!opdBoard || opdBoard.open) return;
+    opdSession++;
+    previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    await refreshLiveOpdQueue();
-    playHospitalChime();
-    if (opdQueuePollInterval) clearInterval(opdQueuePollInterval);
-    opdQueuePollInterval = setInterval(refreshLiveOpdQueue, 6000);
+    opdBoard.showModal();
+    oq('search').value = typeof token === 'string' ? token : '';
+    oq('room').value = oq('state').value = '';
+    oq('sync').textContent = 'Connecting…';
+    oq('sync').dataset.failed = 'false';
+    refreshLiveOpdQueue();
+    opdTimer = setInterval(() => {
+        if (!document.hidden && !opdRequest && !opdBusy) refreshLiveOpdQueue();
+    }, 6000);
 }
-window.openOpdQueueBoardModal = openOpdQueueBoardModal;
 
 function closeOpdQueueBoardModal() {
-    var modal = document.getElementById('opd-queue-modal');
-    if (modal) modal.style.display = 'none';
-    document.body.style.overflow = '';
-    if (opdQueuePollInterval) {
-        clearInterval(opdQueuePollInterval);
-        opdQueuePollInterval = null;
-    }
+    if (!opdBoard?.open) return;
+    opdSession++;
+    clearInterval(opdTimer);
+    opdRequest?.abort();
+    opdRequest = opdData = null;
+    opdBusy = opdStale = false;
+    if (document.fullscreenElement && opdBoard.dataset.tv) document.exitFullscreen().catch(() => {});
+    opdBoard.close();
+    oq('error').hidden = true;
+    oq('signin').hidden = true;
+    document.body.style.overflow = previousOverflow;
+    for (const id of ['mine','receipt','rooms','counts','list']) oq(id).replaceChildren();
+    for (const id of ['walk','mine','receipt']) oq(id).hidden = true;
+    oq('walk').open = false;
+    oq('form').reset();
+    oq('search').value = '';
+    if (currentAuth?.role === 'patient' && currentAuth.patientId) loadPatientAppointments(currentAuth.patientId);
+    oq('form').querySelector('button').disabled = false;
 }
-window.closeOpdQueueBoardModal = closeOpdQueueBoardModal;
+
+function opdCanManage() {
+    return window.AVENQRA_PORTAL_MODE === 'hospital' && opdData?.can_manage &&
+        !document.fullscreenElement && !opdStale;
+}
 
 async function refreshLiveOpdQueue() {
+    if (!opdBoard?.open || opdBusy) return;
+    opdRequest?.abort();
+    const request = opdRequest = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 10000);
     try {
-        const pid = getSignedInPatientId();
-        const res = await fetch(apiUrl('/api/opd/queue?patient_id=' + encodeURIComponent(pid)));
-        if (!res.ok) return;
-        const data = await res.json();
-        window.activeClinicalContext.queueData = data;
+        const response = await fetch(apiUrl('/api/opd/queue'), {cache:'no-store', signal:request.signal});
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (request !== opdRequest) return;
+        if (!data.rooms || !Array.isArray(data.queue)) throw new Error();
         renderOpdQueueData(data);
-    } catch (e) {
-        console.warn('OPD Queue refresh warning:', e);
+    } catch {
+        if (request !== opdRequest) return;
+        opdStale = true;
+        oq('sync').textContent = 'Updates paused. ' + (opdData ? 'Showing the last available queue. ' : '') + 'Retrying automatically…';
+        oq('sync').dataset.failed = 'true';
+        paintOpdBoard();
+    } finally {
+        clearTimeout(timeout);
+        if (opdRequest === request) opdRequest = null;
     }
 }
-window.refreshLiveOpdQueue = refreshLiveOpdQueue;
 
 function renderOpdQueueData(data) {
-    if (!data || !data.rooms) return;
-    const tickerEl = document.getElementById('opd-ticker-text');
-    if (tickerEl && data.ticker) tickerEl.textContent = data.ticker;
+    if (!opdBoard?.open || !data?.rooms) return;
+    if (!data.can_manage) {
+        oq('receipt').replaceChildren();
+        oq('form').reset();
+    }
+    const previous = opdData;
+    opdData = data;
+    opdStale = false;
+    const changed = previous && Object.values(data.rooms).some(room =>
+        room.now_serving && previous.rooms[room.room]?.now_serving?.token_number !== room.now_serving.token_number);
+    if (changed && opdSound) playHospitalChime();
+    oq('sync').dataset.failed = 'false';
+    oq('sync').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN', {timeZone:'Asia/Kolkata'}) + ' · ' + data.date + ' IST · Refreshes every 6s';
+    const options = Object.values(data.rooms).map(r =>
+        '<option value="' + escapeHtml(r.room) + '">Room ' + escapeHtml(r.room) + ' · ' + escapeHtml(r.department) + '</option>').join('');
+    if (oq('room').dataset.options !== options) {
+        oq('room').dataset.options = options;
+        oq('room').innerHTML = '<option value="">All rooms</option>' + options;
+        oq('form').elements.room_number.innerHTML = options;
+    }
+    paintOpdBoard();
+}
 
-    ['101', '104', '202', '305'].forEach(rNum => {
-        const room = data.rooms[rNum];
-        if (!room) return;
-        const tokEl = document.getElementById('opd-token-' + rNum);
-        const n1El = document.getElementById('opd-next1-' + rNum);
-        const n2El = document.getElementById('opd-next2-' + rNum);
+function opdState(row) {
+    if (row.queue_position) return 'Waiting';
+    return /^(completed|done|discharged)$/i.test(row.status) ? 'Completed' : 'In consultation';
+}
 
-        if (tokEl) {
-            if (room.now_serving) {
-                tokEl.innerHTML = `${room.now_serving.token_number} <span style="display:block;font-size:0.74rem;font-weight:700;color:#e2e8f0;">${room.now_serving.full_name}</span>`;
-            } else if (room.completed_count > 0 && room.waiting_count === 0) {
-                tokEl.innerHTML = `<span style="font-size:0.95rem;color:#4ade80;">✓ Done (${room.completed_count})</span>`;
-            } else {
-                tokEl.textContent = 'Open';
-            }
+function paintOpdBoard() {
+    if (!opdData) return;
+    const esc = escapeHtml;
+    const manage = opdCanManage();
+    const mine = opdData.patient_status;
+    const room = oq('room').value;
+    const query = oq('search').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+    const matches = item => item.token_number.toUpperCase().replace(/[^A-Z0-9]/g,'').includes(query);
+    const scope = opdData.queue.filter(item => !room || item.room_number === room);
+    const rows = scope.filter(item => matches(item) && (!oq('state').value || opdState(item) === oq('state').value));
+    oq('walk').hidden = !manage;
+    const signIn = oq('signin');
+    signIn.hidden = !!document.fullscreenElement || window.AVENQRA_PORTAL_MODE !== 'hospital' || !!opdData.can_manage;
+    oq('receipt').hidden = !manage || !oq('receipt').textContent;
+    oq('mine').hidden = !!document.fullscreenElement || !mine;
+    if (mine) {
+        const position = mine.queue_position;
+        const message = position ? (position === 1 ? 'Next in line' : (position - 1) + ' waiting ahead of you')
+            : opdState(mine) === 'Completed' ? 'Visit completed' : 'Your turn · Please go to the room';
+        const label = 'Your token ' + mine.token_number + ' · Room ' + mine.room_number + ' · ' + message;
+        if (oq('mine').textContent !== label) oq('mine').textContent = label;
+    }
+    oq('counts').innerHTML = ['Waiting','In consultation','Completed'].map(state =>
+        '<div><strong>' + scope.filter(r => opdState(r) === state).length + '</strong>' + state + '</div>').join('');
+    const cards = Object.values(opdData.rooms).filter(r => (!room || room === r.room) &&
+        (!query || scope.some(item => item.room_number === r.room && matches(item))));
+    const html = cards.map(r => {
+        const current = r.now_serving;
+        const next = r.waiting.slice(0, 2).map(w => w.token_number).join(' · ');
+        const department = current?.department || r.waiting[0]?.department || r.department;
+        const action = current ? 'Finish ' + current.token_number : 'Call ' + r.waiting[0]?.token_number;
+        return `<article class="${current ? 'oq-active' : ''}">
+            <h3>Room ${esc(r.room)}</h3><p>${esc(department)}</p>
+            <small>${current ? 'Now serving' : 'Available'}</small>
+            <strong>${esc(current?.token_number || '—')}</strong>
+            <p>${next ? 'Next ' + esc(next) : 'No one waiting'}</p>
+            <small>${r.waiting_count} waiting · ${r.completed_count} completed</small>
+            ${manage && (current || next) ? '<button type="button" data-room="' + esc(r.room) + '" ' + (opdBusy ? 'disabled' : '') + '>' + esc(action) + '</button>' : ''}
+        </article>`;
+    }).join('');
+    if (oq('rooms').lastHtml !== html || !oq('rooms').children.length) {
+        oq('rooms').innerHTML = html;
+        oq('rooms').lastHtml = html;
+    }
+    oq('list').innerHTML = rows.map(item => {
+        const state = opdState(item);
+        return `<div class="oq-row ${state === 'In consultation' ? 'oq-active' : ''}">
+            <b>${esc(item.token_number)}</b><div>Room ${esc(item.room_number)}
+            <small>${esc(item.department)}</small></div>
+            <span>${state}${item.queue_position ? ' · #' + item.queue_position : ''}</span></div>`;
+    }).join('') || '<div class="oq-row">' + (scope.length ? 'No matching tokens. Try Reset.' : 'No visits in this queue today.') + '</div>';
+}
+
+async function opdAction(path, payload, method = 'POST') {
+    if (!opdCanManage() || opdBusy) return;
+    const session = opdSession;
+    oq('error').hidden = true;
+    opdBusy = true;
+    opdRequest?.abort();
+    opdRequest = null;
+    oq('form').querySelector('button').disabled = true;
+    paintOpdBoard();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+        const res = await fetch(apiUrl(path), {method, headers:{'Content-Type':'application/json'},
+            body:JSON.stringify(payload), signal:controller.signal});
+        const result = await safeJson(res);
+        if (session !== opdSession) return;
+        if (!res.ok || !result.queue) throw new Error(typeof result.detail === 'string' ? result.detail : 'Check the queue before retrying.');
+        renderOpdQueueData(result.queue);
+        if (path === '/api/opd/walk-in') {
+            const apt = result.appointment;
+            oq('form').reset();
+            oq('walk').open = false;
+            oq('receipt').textContent = 'Issued ' + apt.token_number + ' · Room ' + apt.room_number +
+                ' · Patient ID ' + apt.patient_id + (apt.access_pin ? ' · Temporary PIN ' + apt.access_pin : '');
+            const dismiss = document.createElement('button');
+            dismiss.textContent = 'Dismiss';
+            dismiss.onclick = () => { oq('receipt').replaceChildren(); oq('receipt').hidden = true; };
+            oq('receipt').appendChild(dismiss);
         }
-        const w = room.waiting || [];
-        if (n1El) n1El.textContent = w[0] ? `Next: ${w[0].token_number} (${w[0].full_name.split(' ')[0]})` : `Completed Today: ${room.completed_count}`;
-        if (n2El) n2El.textContent = w[1] ? `Next: ${w[1].token_number} (${w[1].full_name.split(' ')[0]})` : (w.length > 0 ? `${room.completed_count} Completed` : 'No Wait');
+        loadDoctorOpdQueue();
+    } catch (error) {
+        if (session === opdSession) {
+            oq('error').hidden = false;
+            oq('error').textContent = (error.name === 'AbortError' ? 'Request timed out. Check the queue before retrying.' : error.message);
+        }
+    } finally {
+        clearTimeout(timer);
+        if (session === opdSession) {
+            opdBusy = false;
+            oq('form').querySelector('button').disabled = false;
+            paintOpdBoard();
+            refreshLiveOpdQueue();
+        }
+    }
+}
+
+if (opdBoard) {
+    opdBoard.addEventListener('cancel', e => { e.preventDefault(); closeOpdQueueBoardModal(); });
+    oq('close').onclick = closeOpdQueueBoardModal;
+    oq('signin').onclick = () => {
+        closeOpdQueueBoardModal();
+        switchView('operations');
+    };
+    oq('refresh').onclick = refreshLiveOpdQueue;
+    oq('search').oninput = oq('state').onchange = oq('room').onchange = paintOpdBoard;
+    oq('clear').onclick = () => {
+        oq('room').value = oq('state').value = oq('search').value = '';
+        paintOpdBoard();
+    };
+    oq('sound').onclick = () => {
+        opdSound = !opdSound;
+        oq('sound').setAttribute('aria-pressed', String(opdSound));
+        oq('sound').textContent = opdSound ? 'Sound on' : 'Sound off';
+        if (opdSound) playHospitalChime();
+    };
+    oq('tv').hidden = !document.fullscreenEnabled;
+    oq('tv').onclick = async () => {
+        try {
+            if (document.fullscreenElement) await document.exitFullscreen();
+            else {
+                oq('receipt').replaceChildren();
+                oq('receipt').hidden = oq('walk').hidden = oq('mine').hidden = true;
+                await document.documentElement.requestFullscreen();
+                opdBoard.dataset.tv = 'true';
+            }
+        } catch { paintOpdBoard(); }
+    };
+    document.addEventListener('fullscreenchange', () => {
+        if (!document.fullscreenElement) delete opdBoard.dataset.tv;
+        oq('tv').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+        if (opdBoard.open) paintOpdBoard();
     });
-
-    const bannerEl = document.getElementById('opd-my-status-banner');
-    if (bannerEl) {
-        const ps = data.patient_status;
-        if (ps) {
-            const stLow = (ps.status || '').toLowerCase();
-            if (stLow === 'completed') {
-                bannerEl.style.display = 'flex';
-                bannerEl.style.background = 'rgba(22, 163, 74, 0.20)';
-                bannerEl.style.borderColor = 'rgba(74, 222, 128, 0.55)';
-                bannerEl.innerHTML = `
-                    <div><strong>✓ Checkup Completed for ${ps.full_name} (${ps.token_number})!</strong> Your doctor marked today's consultation complete in ${ps.department}.</div>
-                    <button type="button" class="btn-primary" style="background:#16a34a;padding:5px 12px;font-size:0.76rem;" onclick="closeOpdQueueBoardModal(); openPrescriptionModal('${ps.patient_id}', '${ps.appointment_id}');">℞ View My Digital Prescription</button>
-                `;
-            } else if (stLow.includes('consult')) {
-                bannerEl.style.display = 'flex';
-                bannerEl.style.background = 'rgba(2, 132, 199, 0.22)';
-                bannerEl.style.borderColor = 'rgba(56, 189, 248, 0.55)';
-                bannerEl.innerHTML = `<div><strong>🩺 Now Serving ${ps.full_name} (${ps.token_number})</strong> in Room ${ps.room_number} (${ps.doctor_name}).</div>`;
-            } else {
-                bannerEl.style.display = 'flex';
-                bannerEl.style.background = 'rgba(245, 158, 11, 0.16)';
-                bannerEl.style.borderColor = 'rgba(251, 191, 36, 0.45)';
-                bannerEl.innerHTML = `<div><strong>⏳ ${ps.full_name} (${ps.token_number}):</strong> Waiting for Room ${ps.room_number} (${ps.department}${ps.queue_position ? ' • Queue #' + ps.queue_position : ''}).</div>`;
+    oq('rooms').onclick = event => {
+        const button = event.target.closest('button[data-room]');
+        if (!button || !opdCanManage()) return;
+        const room = opdData.rooms[button.dataset.room];
+        if (room.now_serving) {
+            if (confirm('Finish consultation for ' + room.now_serving.token_number + '?')) {
+                opdAction('/api/appointments/' + encodeURIComponent(room.now_serving.appointment_id) + '/status',
+                    {status:'Completed'}, 'PATCH');
             }
-        } else {
-            bannerEl.style.display = 'none';
+        } else if (room.waiting.length) {
+            opdAction('/api/opd/call-next', {room_number:room.room});
         }
-    }
-
-    const pillsEl = document.getElementById('opd-queue-summary-pills');
-    const c = data.counts || { waiting: 0, in_consultation: 0, completed: 0 };
-    if (pillsEl) {
-        pillsEl.innerHTML = `
-            <span style="background:rgba(56,189,248,0.18);color:#7dd3fc;padding:3px 9px;border-radius:999px;">Serving: ${c.in_consultation}</span>
-            <span style="background:rgba(251,191,36,0.18);color:#fde68a;padding:3px 9px;border-radius:999px;">Waiting: ${c.waiting}</span>
-            <span style="background:rgba(74,222,128,0.18);color:#86efac;padding:3px 9px;border-radius:999px;">✓ Completed: ${c.completed}</span>
-        `;
-    }
-
-    const rowsEl = document.getElementById('opd-live-status-rows');
-    if (rowsEl) {
-        const isHospitalMode = (window.AVENQRA_PORTAL_MODE === 'hospital') || document.body.classList.contains('portal-hospital');
-        rowsEl.innerHTML = (data.queue || []).map(item => {
-            const stLow = (item.status || '').toLowerCase();
-            const isComp = stLow === 'completed';
-            const isServ = stLow.includes('consult');
-            const badgeBg = isComp ? '#166534' : (isServ ? '#0369a1' : '#92400e');
-            const badgeText = isComp ? '✓ Checkup Completed' : (isServ ? '● In Consultation' : '⏳ Waiting');
-            return `
-                <div style="background:#0f172a;border:1px solid ${isComp ? '#166534' : '#1e293b'};border-radius:10px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                    <div style="min-width:0;">
-                        <div style="font-size:0.82rem;font-weight:800;color:#f8fafc;">${item.token_number} &bull; ${item.full_name}</div>
-                        <div style="font-size:0.72rem;color:#94a3b8;">Room ${item.room_number} (${item.department})</div>
-                    </div>
-                    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                        <span style="background:${badgeBg};color:#fff;padding:3px 8px;border-radius:999px;font-size:0.70rem;font-weight:800;">${badgeText}</span>
-                        ${isHospitalMode && !isComp ? `<button type="button" onclick="doctorSetAppointmentStatus('${item.appointment_id}', 'Completed')" style="background:#16a34a;color:#fff;border:none;border-radius:6px;padding:3px 7px;font-size:0.70rem;font-weight:700;cursor:pointer;" title="Complete checkup">✓</button>` : ''}
-                    </div>
-                </div>
-            `;
-        }).join('');
-    }
+    };
+    oq('form').onsubmit = event => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(event.currentTarget));
+        payload.age = Number(payload.age);
+        opdAction('/api/opd/walk-in', payload);
+    };
+    window.addEventListener('pagehide', closeOpdQueueBoardModal);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && opdBoard.open) refreshLiveOpdQueue();
+    });
 }
-
-async function callNextOpdToken(roomNum, doctorName, department) {
-    try {
-        const res = await fetch(apiUrl('/api/opd/call-next'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ room_number: String(roomNum) })
-        });
-        if (!res.ok) throw new Error('Call next failed');
-        const data = await res.json();
-        if (data.queue) {
-            window.activeClinicalContext.queueData = data.queue;
-            renderOpdQueueData(data.queue);
-        }
-        if (typeof loadDoctorOpdQueue === 'function') loadDoctorOpdQueue();
-
-        var card = document.getElementById('room-card-' + roomNum);
-        if (card) {
-            card.classList.add('opd-pulse-active');
-            setTimeout(function () { card.classList.remove('opd-pulse-active'); }, 3000);
-        }
-        playHospitalChime();
-
-        if ('speechSynthesis' in window && data.called) {
-            try {
-                window.speechSynthesis.cancel();
-                var utter = new SpeechSynthesisUtterance(
-                    `Token ${data.called.token_number}, ${data.called.full_name}, please proceed to Room ${roomNum}`
-                );
-                utter.rate = 0.95;
-                window.speechSynthesis.speak(utter);
-            } catch (e) { }
-        }
-    } catch (e) {
-        alert('Could not advance room queue: ' + e.message);
-    }
-}
-window.callNextOpdToken = callNextOpdToken;
-
-async function issueWalkInOpdToken() {
-    var nameInput = document.getElementById('opd-new-patient-name');
-    var roomSelect = document.getElementById('opd-new-room');
-    var pName = (nameInput && nameInput.value.trim()) || "Walk-In Patient";
-    var roomNum = (roomSelect && roomSelect.value) || "101";
-
-    try {
-        const res = await fetch(apiUrl('/api/opd/walk-in'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ patient_name: pName, room_number: String(roomNum) })
-        });
-        if (!res.ok) throw new Error('Walk-in token creation failed');
-        const data = await res.json();
-        if (nameInput) nameInput.value = '';
-        if (data.queue) {
-            window.activeClinicalContext.queueData = data.queue;
-            renderOpdQueueData(data.queue);
-        }
-        if (typeof loadDoctorOpdQueue === 'function') loadDoctorOpdQueue();
-        playHospitalChime();
-        const apt = data.appointment || {};
-        alert(`✓ OPD TOKEN SAVED & ISSUED\n\nPatient: ${apt.full_name} (${apt.patient_id})\nToken: ${apt.token_number}\nRoom: ${apt.room_number} (${apt.department})`);
-    } catch (e) {
-        alert('Could not issue walk-in token: ' + e.message);
-    }
-}
-window.issueWalkInOpdToken = issueWalkInOpdToken;
-
-function toggleOpdFullscreen() {
-    var modal = document.getElementById('opd-queue-modal');
-    if (!modal) return;
-    if (!document.fullscreenElement) {
-        if (modal.requestFullscreen) modal.requestFullscreen();
-        else if (modal.webkitRequestFullscreen) modal.webkitRequestFullscreen();
-    } else if (document.exitFullscreen) {
-        document.exitFullscreen();
-    }
-}
-window.toggleOpdFullscreen = toggleOpdFullscreen;
 
 function playHospitalChime() {
     try {
