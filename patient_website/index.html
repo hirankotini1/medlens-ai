@@ -122,7 +122,7 @@
 
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
         rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261221_4">
+    <link rel="stylesheet" href="style.css?v=20261221_6">
     <script>window.AVENQRA_PORTAL_MODE = "patient";</script>
 </head>
 
@@ -419,29 +419,17 @@
 
             <!-- MOBILE APP QUICK-ACTION STORY RAIL -->
             <div class="mobile-quick-rail" aria-label="Quick Patient Actions">
-                <button type="button" class="mobile-rail-chip accent" onclick="switchView('voice-case-taking')">
-                    <span class="material-symbols-outlined">clinical_notes</span>
-                    <span>Check Symptoms</span>
+                <button type="button" class="mobile-rail-chip accent" onclick="openOpdQueueBoardModal()">
+                    <span class="material-symbols-outlined" aria-hidden="true">schedule</span>
+                    <span>Waiting Queue</span>
                 </button>
-                <button type="button" class="mobile-rail-chip" onclick="switchView('analyzer')">
-                    <span class="material-symbols-outlined">biotech</span>
-                    <span>Lab Report</span>
+                <button type="button" class="mobile-rail-chip" onclick="openDoctorFinder()">
+                    <span class="material-symbols-outlined" aria-hidden="true">stethoscope</span>
+                    <span>Find Doctor</span>
                 </button>
-                <button type="button" class="mobile-rail-chip" onclick="openPatientRegistrationModal()">
-                    <span class="material-symbols-outlined">calendar_month</span>
-                    <span>Book Visit</span>
-                </button>
-                <button type="button" class="mobile-rail-chip" onclick="openOpdQueueBoardModal()">
-                    <span class="material-symbols-outlined">schedule</span>
-                    <span>Wait Queue</span>
-                </button>
-                <button type="button" class="mobile-rail-chip" onclick="openPrescriptionModal()">
-                    <span class="material-symbols-outlined">receipt_long</span>
-                    <span>My Rx</span>
-                </button>
-                <button type="button" class="mobile-rail-chip" onclick="openTelemedicineModal()">
-                    <span class="material-symbols-outlined">videocam</span>
-                    <span>Video Visit</span>
+                <button type="button" class="mobile-rail-chip" onclick="openCareReminders()">
+                    <span class="material-symbols-outlined" aria-hidden="true">notifications_active</span>
+                    <span>Care Reminders</span>
                 </button>
             </div>
 
@@ -548,26 +536,18 @@
                             </button>
                         </div>
                         <div class="hosp-quick-tools-strip" id="clinical-services-bar">
-                            <span class="hosp-qt-label">Quick care tools:</span>
-                            <button type="button" class="hosp-qt-btn" onclick="openTelemedicineModal()"
-                                title="Join Virtual Doctor Teleconsultation">
-                                <span class="material-symbols-outlined" style="color: #e11d48;">videocam</span>
-                                <span>Video Consult</span>
-                            </button>
-                            <button type="button" class="hosp-qt-btn" onclick="openOpdQueueBoardModal()"
-                                title="Track Your OPD Waiting Room Queue">
-                                <span class="material-symbols-outlined" style="color: #16a34a;">queue</span>
+                            <span class="hosp-qt-label">Quick care tools</span>
+                            <button type="button" class="hosp-qt-btn" onclick="openOpdQueueBoardModal()">
+                                <span class="material-symbols-outlined" aria-hidden="true">schedule</span>
                                 <span>Waiting Queue</span>
                             </button>
-                            <button type="button" class="hosp-qt-btn" onclick="openPrescriptionModal()"
-                                title="View Your Verified Prescriptions">
-                                <span class="material-symbols-outlined" style="color: #0284c7;">receipt_long</span>
-                                <span>My Prescriptions</span>
+                            <button type="button" class="hosp-qt-btn" onclick="openDoctorFinder()">
+                                <span class="material-symbols-outlined" aria-hidden="true">stethoscope</span>
+                                <span>Find Doctor</span>
                             </button>
-                            <button type="button" class="hosp-qt-btn" onclick="openHelpCenterModal('demos')"
-                                title="Try 1-Click Sample Patient Demos">
-                                <span class="material-symbols-outlined" style="color: #4f46e5;">play_circle</span>
-                                <span>Sample Demos</span>
+                            <button type="button" class="hosp-qt-btn" onclick="openCareReminders()">
+                                <span class="material-symbols-outlined" aria-hidden="true">notifications_active</span>
+                                <span>Care Reminders</span>
                             </button>
                         </div>
                         <div class="ml-stats-strip">
@@ -1452,6 +1432,8 @@
                                 daily care tasks, and checkup alerts from your attending physician</span>
                         </div>
                         <div class="reminder-filter-tabs">
+                            <button type="button" class="reminder-tab-btn" id="btn-rem-pending"
+                                onclick="filterPatientReminders('pending')">Pending</button>
                             <button type="button" class="reminder-tab-btn active" id="btn-rem-all"
                                 onclick="filterPatientReminders('all')">All</button>
                             <button type="button" class="reminder-tab-btn" id="btn-rem-daily"
@@ -4759,6 +4741,17 @@
          LIVE OPD TOKEN QUEUE & HOSPITAL SIGNAGE BOARD
          ========================================================================== -->
 
+    <dialog id="doctor-finder" aria-labelledby="finder-heading">
+        <form method="dialog">
+            <h2 id="finder-heading">Find a doctor</h2>
+            <button aria-label="Close doctor finder">&times;</button>
+        </form>
+        <input type="search" autofocus placeholder="Name or specialty" aria-label="Search by name or specialty">
+        <select aria-label="Department"></select>
+        <output aria-live="polite"></output>
+        <div class="finder-results"></div>
+    </dialog>
+
     <dialog id="opd-queue-modal" aria-labelledby="oq-title">
         <div class="oq-top">
             <div><small>OUTPATIENT SERVICES</small><h2 id="oq-title">Waiting queue</h2></div>
@@ -5279,7 +5272,7 @@
     </div>
 
     <script src="config.js?v=20261209_v14"></script>
-    <script src="app.js?v=20261221_4"></script>
+    <script src="app.js?v=20261221_6"></script>
     <script src="voice_service.js?v=20260920_v1"></script>
     <script src="case_taking.js?v=20260920_v1"></script>
     <script src="voice_case_taking.js?v=20260920_v1"></script>

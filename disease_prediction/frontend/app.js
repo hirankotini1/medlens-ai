@@ -737,7 +737,30 @@ function openFeatureInNewTab(viewName) {
 }
 window.openFeatureInNewTab = openFeatureInNewTab;
 
+let awaitingReminderLogin = false;
+function focusPendingReminders() {
+    awaitingReminderLogin = false;
+    filterPatientReminders('pending');
+    requestAnimationFrame(() => {
+        const card = document.getElementById('patient-reminders-card');
+        card?.scrollIntoView({block:'start'});
+        document.getElementById('btn-rem-pending')?.focus({preventScroll:true});
+    });
+}
+
+function openCareReminders() {
+    switchView('patient');
+    if (currentAuth.role === 'patient' && currentAuth.token) {
+        focusPendingReminders();
+    } else {
+        awaitingReminderLogin = true;
+        showToast('Sign in to see reminders from your care team.', 'info');
+        document.getElementById('patient-id-input')?.focus();
+    }
+}
+
 function switchView(viewName) {
+    if (viewName !== 'patient') awaitingReminderLogin = false;
     closeMobileNavDrawer();
 
     const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
@@ -1238,6 +1261,7 @@ async function handlePatientLogin() {
 
         fetchAndRenderPatientReports();
         loadPatientTimeline(data.patient.patient_id, data.token);
+        if (awaitingReminderLogin) focusPendingReminders();
         loadPatientReminders(data.patient.patient_id);
         loadPatientReportedIssues(data.patient.patient_id);
         loadPatientAppointments(data.patient.patient_id);
@@ -1284,6 +1308,7 @@ async function handlePatientLogin() {
 
 function handlePatientLogout() {
     patientReports = [];
+    window._currentPatientReminders = [];
     clearSessionAuth();
     const id = document.getElementById('patient-id-input');
     if (id) id.value = '';
@@ -5792,24 +5817,23 @@ async function loadPatientReminders(patientId) {
         if (!res.ok) throw new Error("Could not load care reminders.");
 
         const data = await safeJson(res);
-        window._currentPatientReminders = data.reminders || [];
+        if (patientId !== currentAuth.patientId || headers.Authorization !== 'Bearer ' + currentAuth.token) return;
+        if (!Array.isArray(data.reminders)) throw new Error('Invalid reminders response');
+        window._currentPatientReminders = data.reminders;
         const pendingCount = (window._currentPatientReminders || []).filter(r => r.status !== 'completed' && r.status !== 'acknowledged').length;
         if (remStat) remStat.innerText = pendingCount;
         renderPatientReminders();
     } catch (err) {
-        if (remStat) remStat.innerText = '0';
-        container.innerHTML = `
-            <div class="timeline-empty-state">
-                <div class="tes-icon">🔔</div>
-                <div style="font-size:0.85rem;">No active care reminders at this time.</div>
-            </div>
-        `;
+        if (patientId !== currentAuth.patientId) return;
+        if (remStat) remStat.innerText = '—';
+        container.innerHTML = '<p>Unable to load reminders.</p><button type="button" class="btn-secondary">Retry</button>';
+        container.querySelector('button').onclick = () => loadPatientReminders(patientId);
     }
 }
 
 function filterPatientReminders(category) {
     window._selectedReminderFilter = category;
-    const tabs = ['all', 'daily_care', 'diagnosis', 'checkup'];
+    const tabs = ['all', 'pending', 'daily_care', 'diagnosis', 'checkup'];
     tabs.forEach(t => {
         const tabId = t === 'daily_care' ? 'btn-rem-daily' : `btn-rem-${t}`;
         const el = document.getElementById(tabId);
@@ -5833,7 +5857,10 @@ function renderPatientReminders() {
     if (!container) return;
 
     let items = window._currentPatientReminders || [];
-    if (window._selectedReminderFilter && window._selectedReminderFilter !== 'all') {
+    if (window._selectedReminderFilter === 'pending') {
+        items = items.filter(r => !['completed', 'acknowledged'].includes(r.status))
+            .sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'));
+    } else if (window._selectedReminderFilter && window._selectedReminderFilter !== 'all') {
         items = items.filter(r => r.reminder_type === window._selectedReminderFilter);
     }
 
@@ -5930,7 +5957,7 @@ async function acknowledgeCareReminder(reminderId) {
         if (!res.ok) throw new Error("Could not update reminder.");
 
         // Update local state
-        const item = (window._currentPatientReminders || []).find(r => r.id === reminderId);
+        const item = (window._currentPatientReminders || []).find(r => String(r.id) === String(reminderId));
         if (item) {
             item.status = 'completed';
             item.acknowledged_at = new Date().toISOString();
@@ -7902,10 +7929,7 @@ function openPatientRegistrationWithPrefill(dept = '', doctorName = '') {
     }, 150);
 }
 
-function onRegDeptChange(dept) {
-    const docSelect = document.getElementById('reg-doctor');
-    if (!docSelect) return;
-
+function bookingDoctors() {
     const docMap = {
         'General Medicine': [
             'Dr. K. Rama Murty (MBBS, MD - Senior Consultant Physician & Tropical Care)',
@@ -7959,6 +7983,62 @@ function onRegDeptChange(dept) {
         ]
     };
 
+    return docMap;
+}
+
+function openDoctorFinder() {
+    const dialog = document.getElementById('doctor-finder');
+    const search = dialog.querySelector('input');
+    const filter = dialog.querySelector('select');
+    const list = dialog.querySelector('.finder-results');
+    const departments = document.getElementById('reg-department');
+    const directory = bookingDoctors();
+    filter.replaceChildren(new Option('All departments', ''));
+    for (const opt of departments.options) {
+        if (directory[opt.value]) filter.add(new Option(opt.text, opt.value));
+    }
+    function render() {
+        list.replaceChildren();
+        const terms = search.value.toLowerCase().trim().split(/\s+/);
+        for (const option of Array.from(filter.options).slice(1)) {
+            const dept = option.value;
+            if (filter.value && filter.value !== dept) continue;
+            for (const doctor of directory[dept]) {
+                const text = (option.text + ' ' + doctor).toLowerCase();
+                if (!terms.every(term => text.includes(term))) continue;
+                const button = document.createElement('button');
+                button.type = 'button';
+                const title = document.createElement('strong');
+                title.textContent = doctor.split(' (')[0];
+                const detail = document.createElement('span');
+                detail.textContent = dept + ' · ' + doctor.slice(title.textContent.length + 2, -1);
+                button.append(title, detail);
+                button.onclick = () => {
+                    dialog.close();
+                    departments.value = dept;
+                    onRegDeptChange(dept);
+                    document.getElementById('reg-doctor').value = doctor;
+                    openPatientRegistrationModal();
+                };
+                list.appendChild(button);
+            }
+        }
+        const total = list.childElementCount;
+        dialog.querySelector('output').textContent = total
+            ? total + (total === 1 ? ' doctor' : ' doctors') + ' · Select to book a visit'
+            : 'No matches. Try another name or department.';
+        list.scrollTop = 0;
+    }
+    search.value = '';
+    search.oninput = filter.onchange = render;
+    render();
+    dialog.showModal();
+}
+
+function onRegDeptChange(dept) {
+    const docSelect = document.getElementById('reg-doctor');
+    if (!docSelect) return;
+    const docMap = bookingDoctors();
     const docs = docMap[dept] || [
         'Dr. K. Rama Murty (MBBS, MD - Senior Consultant Physician)',
         'Dr. Rajesh Varma (MD, DM - Senior Interventional Cardiologist)'
