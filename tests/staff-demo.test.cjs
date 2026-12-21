@@ -9,6 +9,7 @@ function element() {
     return {
         style: {}, children: [],
         replaceChildren() { this.children = []; },
+        setAttribute(name, value) { this[name] = value; },
         append(...children) { this.children.push(...children); },
         showModal() { this.open = true; },
         close() { this.open = false; },
@@ -25,7 +26,7 @@ const ctx = vm.createContext({
     staffAuth: Object.freeze({token: null}),
     switchView(view) { assert.equal(view, 'operations'); }
 });
-vm.runInContext(js.slice(js.indexOf('const staffDemoDesks'), js.indexOf('function handleStaffLogout()')), ctx);
+vm.runInContext(js.slice(js.indexOf('function maskStaffPassword()'), js.indexOf('function handleStaffLogout()')), ctx);
 vm.runInContext(js.slice(js.indexOf('function quickLaunchStaffRole'), js.indexOf('window.quickLaunchStaffRole =')), ctx);
 const buttons = [...html.matchAll(/(?:fillStaffDemo|quickLaunchStaffRole)\([^)]*\)/g)];
 const roles = new Set();

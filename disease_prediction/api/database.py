@@ -1812,6 +1812,110 @@ def backup_database (destination_dir :Optional [str ]=None )->str :
 
 
 
+VISIT_SLOTS = (
+    "09:00 AM - 09:30 AM", "10:00 AM - 10:30 AM", "11:30 AM - 12:00 PM",
+    "02:30 PM - 03:00 PM", "04:30 PM - 05:00 PM", "06:00 PM - 06:30 PM",
+)
+
+
+def validate_visit_time(day, slot):
+    from datetime import timezone
+    if slot not in VISIT_SLOTS:
+        raise ValueError("Choose a listed appointment time.")
+    try:
+        start = datetime.strptime(day + " " + slot.split(" - ")[0], "%Y-%m-%d %I:%M %p")
+    except (TypeError, ValueError):
+        raise ValueError("Choose a valid appointment date.") from None
+    india = timezone(timedelta(hours=5, minutes=30))
+    if start.date().isoformat() != day or start.replace(tzinfo=india) <= datetime.now(india):
+        raise ValueError("Choose a future appointment time in IST.")
+
+
+def check_visit_overlap(cursor, patient_id, day, slot, exclude=""):
+    cursor.execute("""
+        SELECT 1 FROM patient_appointments
+        WHERE patient_id=? AND appointment_date=? AND time_slot=? AND appointment_id<>?
+        AND lower(trim(status)) NOT IN ('cancelled','canceled','no-show','no show','completed','done','discharged')
+    """, (patient_id, day, slot, exclude))
+    if cursor.fetchone():
+        raise ValueError("You already have a visit at that time. Choose a different slot.")
+
+
+def change_patient_visit(patient_id, appointment_id, change):
+    """Serialize with queue calls and reject edits based on stale passes."""
+    conn = get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cursor = conn.cursor()
+        key = (patient_id, appointment_id)
+        cursor.execute("SELECT * FROM patient_appointments WHERE patient_id=? AND appointment_id=?", key)
+        visit = cursor.fetchone()
+        if not visit:
+            return None
+        if (visit["status"].strip().lower() not in ("confirmed", "pending", "waiting")
+                or visit["appointment_date"] < opd_today()
+                or visit["appointment_date"] != change["expected_date"]
+                or visit["time_slot"] != change["expected_slot"]):
+            raise ValueError("This visit has changed or is no longer editable. Refresh your visits.")
+        if change["action"] == "cancel":
+            cursor.execute("""
+                UPDATE patient_appointments SET status='Cancelled'
+                WHERE patient_id=? AND appointment_id=?
+            """, key)
+        elif change["action"] == "reschedule":
+            day, slot = change.get("date"), change.get("slot")
+            validate_visit_time(day, slot)
+            if day == visit["appointment_date"] and slot == visit["time_slot"]:
+                raise ValueError("Choose a different date or time.")
+            check_visit_overlap(cursor, patient_id, day, slot, appointment_id)
+            cursor.execute("""
+                UPDATE patient_appointments SET appointment_date=?, time_slot=?, status='Confirmed'
+                WHERE patient_id=? AND appointment_id=?
+            """, (day, slot, *key))
+        else:
+            raise ValueError("Unsupported visit change.")
+        cursor.execute("SELECT * FROM patient_appointments WHERE patient_id=? AND appointment_id=?", key)
+        result = _sanitize_appointment_row(dict(cursor.fetchone()))
+        conn.commit()
+        return result
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def daily_schedule(day):
+    conn = get_db_connection()
+    try:
+        rows = conn.execute("""
+            SELECT appointment_id, patient_id, full_name, doctor_name, department,
+                   appointment_date, time_slot, room_number, token_number, status
+            FROM patient_appointments WHERE appointment_date=? ORDER BY id
+        """, (day,)).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def verify_encounter(cursor, patient_id, appointment_id, completing):
+    cursor.execute("SELECT name FROM patients WHERE patient_id=?", (patient_id,))
+    patient = cursor.fetchone()
+    if not patient:
+        raise ValueError("Choose a registered patient.")
+    if appointment_id:
+        cursor.execute("""SELECT status, appointment_date FROM patient_appointments
+            WHERE appointment_id=? AND patient_id=?""", (appointment_id, patient_id))
+        visit = cursor.fetchone()
+        if not visit or visit["status"].strip().lower() in ("cancelled", "canceled", "no-show", "no show"):
+            raise ValueError("Select a valid appointment for this patient.")
+        if completing and visit["appointment_date"] != opd_today():
+            raise ValueError("Only today's visits can be completed from this desk.")
+    elif completing:
+        raise ValueError("Select the visit in today's queue before completing it.")
+    return patient["name"]
+
+
 def register_patient_appointment (data :Dict [str ,Any ])->Dict [str ,Any ]:
     conn = get_db_connection()
     conn.execute("BEGIN IMMEDIATE")
@@ -1862,6 +1966,8 @@ def register_patient_appointment (data :Dict [str ,Any ])->Dict [str ,Any ]:
         elif existing_pat["name"].strip().casefold() != pat_name.strip().casefold():
             raise ValueError("Patient identity requires review")
 
+        if existing_pat and data.get("time_slot") in VISIT_SLOTS:
+            check_visit_overlap(cursor, patient_id, data.get("appointment_date") or opd_today(), data["time_slot"])
         _register_directory_entry(cursor, patient_id, pat_name, pat_age, pat_gender, pat_phone, pat_email, data)
 
         dept_val = data.get("department") or "General Medicine"
@@ -2887,10 +2993,11 @@ def get_live_opd_queue(
         conn.close()
 
 
-def update_appointment_status(appointment_id: str, new_status: str, doctor_notes: Optional[str] = None) -> Optional[Dict[str, Any]]:
+def update_appointment_status(appointment_id: str, new_status: str, doctor_notes: Optional[str] = None, expected_status: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Updates an OPD appointment status (Confirmed / In Consultation / Completed) and timestamps completion."""
     conn = get_db_connection()
     try:
+        conn.execute("BEGIN IMMEDIATE")
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM patient_appointments WHERE appointment_id = ?", (appointment_id,))
         row = cursor.fetchone()
@@ -2898,6 +3005,14 @@ def update_appointment_status(appointment_id: str, new_status: str, doctor_notes
             return None
 
         now = datetime.now().isoformat()
+        if expected_status and row["status"] != expected_status:
+            raise ValueError("This visit has changed. Refresh the schedule.")
+        if row["status"].strip().lower() in ("cancelled", "canceled") or row["appointment_date"] != opd_today():
+            raise ValueError("Visit cancelled or moved. Refresh today's queue.")
+        if new_status not in ("Confirmed", "Completed", "No Show"):
+            raise ValueError("Use the room queue to call the next visit.")
+        if new_status == "No Show" and row["status"].lower() not in ("confirmed", "pending", "waiting"):
+            raise ValueError("Only waiting visits can be marked absent.")
         completed_at = now if new_status.lower() == "completed" else None
         notes_val = doctor_notes if doctor_notes is not None else (row["doctor_notes"] or "")
         cursor.execute(
@@ -2980,17 +3095,15 @@ def create_patient_prescription(data: Dict[str, Any]) -> Dict[str, Any]:
     """Saves a real digital prescription in SQLite and optionally completes the linked OPD checkup."""
     conn = get_db_connection()
     now = datetime.now().isoformat()
-    rx_id = f"RX-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(2).upper()}"
-    patient_id = (data.get("patient_id") or "PAT-1001").strip()
+    rx_id = f"RX-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(10).upper()}"
+    patient_id = (data.get("patient_id") or "").strip()
     patient_name = (data.get("patient_name") or "").strip()
     appointment_id = (data.get("appointment_id") or "").strip() or None
 
     try:
+        conn.execute("BEGIN IMMEDIATE")
         cursor = conn.cursor()
-        if not patient_name:
-            cursor.execute("SELECT name FROM patients WHERE patient_id = ?", (patient_id,))
-            prow = cursor.fetchone()
-            patient_name = prow["name"] if prow else patient_id
+        patient_name = verify_encounter(cursor, patient_id, appointment_id, data.get("mark_completed"))
 
         meds = data.get("medicines") or []
         meds_json = json.dumps(meds) if not isinstance(meds, str) else meds
@@ -3005,8 +3118,8 @@ def create_patient_prescription(data: Dict[str, Any]) -> Dict[str, Any]:
             patient_id,
             patient_name,
             appointment_id,
-            data.get("doctor_name") or "Dr. Priya Sharma, MD",
-            data.get("doctor_reg") or "NMC/2018/049182",
+            data.get("doctor_name") or "Clinician",
+            data.get("doctor_reg") or "",
             data.get("diagnosis") or "General Clinical Assessment",
             meds_json,
             data.get("advice") or "",
@@ -3026,19 +3139,6 @@ def create_patient_prescription(data: Dict[str, Any]) -> Dict[str, Any]:
                     (now, appointment_id)
                 )
                 completed_apt_id = appointment_id
-            else:
-                cursor.execute("""
-                SELECT appointment_id FROM patient_appointments
-                WHERE patient_id = ? AND LOWER(status) NOT IN ('completed', 'cancelled')
-                ORDER BY id DESC LIMIT 1
-                """, (patient_id,))
-                arow = cursor.fetchone()
-                if arow:
-                    cursor.execute(
-                        "UPDATE patient_appointments SET status = 'Completed', completed_at = ? WHERE appointment_id = ?",
-                        (now, arow["appointment_id"])
-                    )
-                    completed_apt_id = arow["appointment_id"]
 
         conn.commit()
         cursor.execute("SELECT * FROM patient_prescriptions WHERE rx_id = ?", (rx_id,))
@@ -3182,18 +3282,20 @@ def save_teleconsult_session(data: Dict[str, Any]) -> Dict[str, Any]:
     """Persists a live Telehealth encounter transcript, vitals, and SOAP note in SQLite."""
     conn = get_db_connection()
     now = datetime.now().isoformat()
-    session_id = (data.get("session_id") or "").strip() or f"TC-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(2).upper()}"
-    patient_id = (data.get("patient_id") or "PAT-1001").strip()
+    session_id = (data.get("session_id") or "").strip() or f"TC-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(10).upper()}"
+    patient_id = (data.get("patient_id") or "").strip()
     patient_name = (data.get("patient_name") or "").strip()
     appointment_id = (data.get("appointment_id") or "").strip() or None
     mark_completed = bool(data.get("mark_completed"))
 
     try:
+        conn.execute("BEGIN IMMEDIATE")
         cursor = conn.cursor()
-        if not patient_name:
-            cursor.execute("SELECT name FROM patients WHERE patient_id = ?", (patient_id,))
-            prow = cursor.fetchone()
-            patient_name = prow["name"] if prow else patient_id
+        patient_name = verify_encounter(cursor, patient_id, appointment_id, data.get("mark_completed"))
+        cursor.execute("SELECT patient_id, appointment_id FROM teleconsult_sessions WHERE session_id=?", (session_id,))
+        prior = cursor.fetchone()
+        if prior and (prior["patient_id"] != patient_id or prior["appointment_id"] != appointment_id):
+            raise ValueError("Session does not belong to this visit.")
 
         transcript_val = data.get("transcript") or []
         transcript_json = json.dumps(transcript_val) if not isinstance(transcript_val, str) else transcript_val
@@ -3218,7 +3320,7 @@ def save_teleconsult_session(data: Dict[str, Any]) -> Dict[str, Any]:
             completed_at = COALESCE(excluded.completed_at, teleconsult_sessions.completed_at)
         """, (
             session_id, patient_id, patient_name, appointment_id,
-            data.get("doctor_name") or "Dr. Priya Sharma, MD",
+            data.get("doctor_name") or "Clinician",
             data.get("room_code") or "#TC-408",
             transcript_json, vitals_json,
             data.get("soap_s") or "", data.get("soap_o") or "",
@@ -3232,18 +3334,6 @@ def save_teleconsult_session(data: Dict[str, Any]) -> Dict[str, Any]:
                     "UPDATE patient_appointments SET status = 'Completed', completed_at = ?, doctor_notes = ? WHERE appointment_id = ?",
                     (now, data.get("soap_a") or data.get("soap_p") or "Teleconsultation Completed", appointment_id)
                 )
-            else:
-                cursor.execute("""
-                SELECT appointment_id FROM patient_appointments
-                WHERE patient_id = ? AND LOWER(status) NOT IN ('completed', 'cancelled')
-                ORDER BY id DESC LIMIT 1
-                """, (patient_id,))
-                arow = cursor.fetchone()
-                if arow:
-                    cursor.execute(
-                        "UPDATE patient_appointments SET status = 'Completed', completed_at = ? WHERE appointment_id = ?",
-                        (now, arow["appointment_id"])
-                    )
 
         conn.commit()
         cursor.execute("SELECT * FROM teleconsult_sessions WHERE session_id = ?", (session_id,))

@@ -579,7 +579,28 @@ def add_patient (req :PatientCreate ,auth :Dict [str ,Any ]=Depends (require_adm
 
 @app .post ("/api/appointments/register",tags =["Patient Registration & Appointments"])
 def register_appointment (req :AppointmentRegisterRequest ):
-    """Public Outpatient Registration: generates Patient ID, PIN, and an official Appointment Number without bed allocation."""
+    """Guest registration creates a new identity. Existing identities require authentication."""
+    if req.patient_id:
+        raise HTTPException(status_code=403, detail="Sign in to book on an existing patient record.")
+    return _book_visit(req)
+
+
+@app.post("/api/appointments/mine", tags=["Patient Registration & Appointments"])
+def book_own_visit(req: AppointmentRegisterRequest, auth: Dict[str, Any] = Depends(require_authenticated_user)):
+    patient_id = auth.get("patient_id")
+    if not patient_id or sec.is_staff_auth(auth) or (req.patient_id and req.patient_id != patient_id):
+        raise HTTPException(status_code=403, detail="You can only book on your own patient record.")
+    patient = db.get_patient_by_id(patient_id)
+    if not patient:
+        raise HTTPException(status_code=404, detail="Patient record unavailable. Please contact reception.")
+    if req.full_name and req.full_name.strip().casefold() != patient["name"].strip().casefold():
+        raise HTTPException(status_code=409, detail="Choose new patient to book for another person.")
+    return _book_visit(req.model_copy(update={
+        "patient_id": patient_id, "full_name": patient["name"], "access_pin": None
+    }))
+
+
+def _book_visit(req: AppointmentRegisterRequest):
     try :
         data =req .model_dump ()
         data ['full_name'] = data.get ('full_name') or data.get ('name') or "Patient"
@@ -589,6 +610,8 @@ def register_appointment (req :AppointmentRegisterRequest ):
         if data.get('insurance_covered'):
             data['has_insurance'] = True
 
+        if data.get('appointment_date'):
+            db.validate_visit_time(data['appointment_date'], data['time_slot'])
         result =db .register_patient_appointment (data )
 
         return {
@@ -596,8 +619,10 @@ def register_appointment (req :AppointmentRegisterRequest ):
         "message":"Outpatient registration completed and appointment confirmed.",
         "appointment":result 
         }
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to register appointment: {str (e )}")
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=503, detail="Could not confirm the visit. Check with reception before retrying.") from None
 
 @app .get ("/api/appointments",tags =["Patient Registration & Appointments"])
 def get_all_appointments (
@@ -625,7 +650,43 @@ def get_single_appointment (appointment_id :str ,auth :Dict [str ,Any ]=Depends 
     return apt
 
 
+class VisitChange(BaseModel):
+    action: str
+    expected_date: str
+    expected_slot: str
+    date: Optional[str] = None
+    slot: Optional[str] = None
+
+
+@app.patch("/api/appointments/{appointment_id}/mine", tags=["Patient Registration & Appointments"])
+def change_own_visit(appointment_id: str, req: VisitChange,
+                     auth: Dict[str, Any] = Depends(require_authenticated_user)):
+    pid = auth.get("patient_id")
+    if not pid or sec.is_staff_auth(auth):
+        raise HTTPException(status_code=403, detail="Patient sign-in required.")
+    try:
+        result = db.change_patient_visit(pid, appointment_id, req.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not result:
+        raise HTTPException(status_code=404, detail="Visit not found.")
+    return {"appointment": result}
+
+
+@app.get("/api/opd/schedule", tags=["OPD Waiting Tracker"])
+def staff_schedule(day: str, auth: Dict[str, Any] = Depends(sec.require_roles({
+    sec.ROLE_RECEPTIONIST, sec.ROLE_DOCTOR, sec.ROLE_HOSPITAL_ADMIN, sec.ROLE_SUPER_ADMIN
+}))):
+    try:
+        if datetime.strptime(day, "%Y-%m-%d").date().isoformat() != day:
+            raise ValueError
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Choose a valid date.") from None
+    return {"day": day, "visits": db.daily_schedule(day)}
+
+
 class AppointmentStatusUpdateRequest(BaseModel):
+    expected_status: Optional[str] = None
     status: str
     doctor_notes: Optional[str] = None
 
@@ -646,11 +707,11 @@ class OpdWalkInRequest(BaseModel):
 
 
 class PrescriptionCreateRequest(BaseModel):
-    patient_id: str = "PAT-1001"
+    patient_id: str
     patient_name: Optional[str] = None
     appointment_id: Optional[str] = None
-    doctor_name: Optional[str] = "Dr. Priya Sharma, MD"
-    doctor_reg: Optional[str] = "NMC/2018/049182"
+    doctor_name: Optional[str] = None
+    doctor_reg: Optional[str] = None
     diagnosis: str
     medicines: List[Dict[str, Any]] = []
     advice: Optional[str] = ""
@@ -664,10 +725,10 @@ class PrescriptionCreateRequest(BaseModel):
 
 class TeleconsultSaveRequest(BaseModel):
     session_id: Optional[str] = None
-    patient_id: str = "PAT-1001"
+    patient_id: str
     patient_name: Optional[str] = None
     appointment_id: Optional[str] = None
-    doctor_name: Optional[str] = "Dr. Priya Sharma, MD"
+    doctor_name: Optional[str] = None
     room_code: Optional[str] = "#TC-408"
     transcript: List[Dict[str, Any]] = []
     vitals: Dict[str, Any] = {}
@@ -686,7 +747,10 @@ def patch_appointment_status(
     auth: Dict[str, Any] = Depends(require_admin),
 ):
     """Updates an appointment checkup status (staff/doctor authorized only) and syncs live OPD queue."""
-    updated = db.update_appointment_status(appointment_id, req.status, req.doctor_notes)
+    try:
+        updated = db.update_appointment_status(appointment_id, req.status, req.doctor_notes, req.expected_status)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not updated:
         raise HTTPException(status_code=404, detail="Appointment not found.")
     return {"status": "success", "appointment": updated, "queue": db.get_live_opd_queue()}
@@ -758,7 +822,10 @@ def create_prescription(
     auth: Dict[str, Any] = Depends(require_doctor_or_admin),
 ):
     """Saves a clinician-signed digital prescription (Doctor / Hospital Admin only)."""
-    rx = db.create_patient_prescription(req.model_dump())
+    try:
+        rx = db.create_patient_prescription({**req.model_dump(), "doctor_name": auth.get("name") or auth.get("sub"), "doctor_reg": auth.get("doctor_reg")})
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"status": "success", "prescription": rx, "queue": db.get_live_opd_queue()}
 
 
@@ -785,7 +852,10 @@ def post_teleconsult_session(
     auth: Dict[str, Any] = Depends(require_doctor_or_admin),
 ):
     """Saves live telehealth consultation transcript, vitals, and SOAP notes (Doctor / Admin only)."""
-    sess = db.save_teleconsult_session(req.model_dump())
+    try:
+        sess = db.save_teleconsult_session({**req.model_dump(), "doctor_name": auth.get("name") or auth.get("sub")})
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"status": "success", "session": sess, "queue": db.get_live_opd_queue()}
 
 
