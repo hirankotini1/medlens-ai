@@ -9,17 +9,17 @@ for (const dir of ['hospital_website', 'disease_prediction/frontend']) {
 }
 const nodes = {};
 const get = id => nodes[id] ??= {
-    style: {}, dataset: {}, value: '', classList: { add() {}, toggle() {} },
+    replaceChildren() {}, style: {}, dataset: {}, value: '', classList: { add() {}, toggle() {} },
     addEventListener(name, fn) { this[name] = fn; }, setAttribute() {}, focus() {}
 };
 const rows = ['Alpha low', 'Beta high', 'Alpha high', 'Beta low'].map(textContent => ({
-    textContent, cells: [{}, {}], querySelectorAll: () => [],
+    textContent, cells: [{ textContent }, {}], querySelectorAll: () => [],
     classList: { toggle(key, value) { this.hidden = value; } }
 }));
 let refresh;
 const table = { tBodies: [{ rows }], dataset: {}, before() {} };
 const document = {
-    getElementById: get, querySelectorAll: () => [table],
+    getElementById: get, querySelectorAll: selector => selector.startsWith('table') ? [table] : [],
     createElement: () => ({ querySelector: get })
 };
 class MutationObserver {

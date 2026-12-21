@@ -16,7 +16,7 @@ const API_BASE = (
 
 function apiUrl(path) {
     if (!path.startsWith('/')) path = '/' + path;
-    return `${API_BASE}${path}`;
+    return API_BASE.replace(/\/+$/, '') + path;
 }
 
 function getAuthBearerHeaders() {
@@ -39,8 +39,13 @@ window.getAuthBearerHeaders = getAuthBearerHeaders;
     const origFetch = window.fetch.bind(window);
     window.__avenqraFetchWrapped = true;
     window.fetch = function (input, init) {
-        const url = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
-        const isApiCall = url.includes('/api/') && (!API_BASE || url.startsWith(API_BASE) || url.startsWith('/'));
+        const url = input?.url || String(input);
+        let isApiCall = false;
+        try {
+            const target = new URL(url, location.href);
+            const api = new URL(apiUrl('/api/'), location.href);
+            isApiCall = target.origin === api.origin && target.pathname.startsWith(api.pathname);
+        } catch { /* Let fetch report malformed URLs. */ }
         if (isApiCall) {
             const nextInit = Object.assign({}, init || {});
             const hdrs = new Headers(nextInit.headers || (input && input.headers) || {});
@@ -92,7 +97,7 @@ function ensureToastContainer() {
 }
 
 function escapeHtml(str) {
-    if (!str) return '';
+    if (str == null) return '';
     return String(str)
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
@@ -496,7 +501,26 @@ function restoreSessionAuth() {
     } catch (e) { }
 }
 
+function clearReportSession() {
+    if (document.getElementById('anl-file-input')) resetAnalyzerUpload();
+    for (const type of ['baseline', 'current']) {
+        compareFiles[type] = null;
+        const zone = document.getElementById('cmp-' + type + '-dropzone');
+        if (zone) zone.classList.remove('has-file');
+        const label = document.getElementById('cmp-' + type + '-label');
+        if (label) label.textContent = 'Choose or drop a report';
+    }
+    const results = document.getElementById('compare-results-container');
+    if (results) results.style.display = 'none';
+}
+
 function clearSessionAuth() {
+    clearReportSession();
+    window.__activeCaseToken = null;
+    allPatients = [];
+    closeAppointmentSuccessModal();
+    const pin = document.getElementById('patient-pin-input');
+    if (pin) pin.value = '';
     try {
         const token = (currentAuth && currentAuth.token)
             || sessionStorage.getItem('medlens_staff_token')
@@ -571,18 +595,17 @@ async function checkBackendHealth(isManualRetry = false) {
     healthCheckAttempts++;
 
     try {
-        const res = await fetch(apiUrl('/api/patients/public'), { cache: 'no-store' });
+        const res = await fetch(apiUrl('/api/health'), { cache: 'no-store' });
         if (res.ok) {
             isBackendOnline = true;
             if (banner) banner.style.display = 'none';
-            const patients = await res.json();
-            renderPatientPortalQuickButtons(patients);
-            allPatients = patients;
+            renderPatientPortalQuickButtons(DEMO_PATIENTS_FALLBACK);
             if (isManualRetry) {
                 showToast("✓ Cloud backend connected successfully!", "success");
             }
             return true;
         }
+        throw new Error('Service unavailable');
     } catch (err) {
         isBackendOnline = false;
         if (!isMedlensDemoMode && banner) {
@@ -598,68 +621,28 @@ async function checkBackendHealth(isManualRetry = false) {
         if (isManualRetry) {
             showToast("Server is still waking up. You can launch Offline Demo Mode to test immediately.", "warning");
         }
-        if (!allPatients || allPatients.length === 0) {
-            allPatients = [...DEMO_PATIENTS_FALLBACK];
-            renderPatientPortalQuickButtons(allPatients);
-        }
+        renderPatientPortalQuickButtons(DEMO_PATIENTS_FALLBACK);
         return false;
     }
 }
 
 async function loadPublicPatients() {
-    if (Array.isArray(allPatients) && allPatients.length > 0) {
-        renderPatientPortalQuickButtons(allPatients);
-    }
+    // The evaluator panel must only display bundled examples.
+    renderPatientPortalQuickButtons(DEMO_PATIENTS_FALLBACK);
+    if (currentAuth?.role !== 'admin' || !currentAuth.token) return;
+    const token = currentAuth.token;
     try {
         const res = await fetch(apiUrl('/api/patients/public'), { cache: 'no-store' });
         if (!res.ok) return;
         const patients = await res.json();
-        allPatients = patients;
-        renderPatientPortalQuickButtons(patients);
-        const banner = document.getElementById('server-status-banner');
-        if (banner) banner.style.display = 'none';
-    } catch (err) {
-        console.warn("Could not connect to backend server:", err);
-        if (!isMedlensDemoMode) {
-            const banner = document.getElementById('server-status-banner');
-            if (banner) banner.style.display = 'flex';
-        }
-    }
+        if (token === currentAuth.token && Array.isArray(patients)) allPatients = patients;
+    } catch { /* Status is handled by checkBackendHealth. */ }
 }
 
-function renderPatientPortalQuickButtons(patients) {
+function renderPatientPortalQuickButtons() {
     const container = document.getElementById('patient-quick-login-grid');
     if (!container) return;
-    if (!patients || patients.length === 0) {
-        container.innerHTML = `<div style="font-size: 0.78rem; color: #94a3b8; padding: 6px; text-align: center;">No registered patients found.</div>`;
-        return;
-    }
-
-    let list = [...patients];
-
-    // Merge any locally registered patient if available
-    try {
-        const saved = localStorage.getItem('medlens_last_registered_patient');
-        if (saved) {
-            const parsed = JSON.parse(saved);
-            if (parsed && parsed.patient_id) {
-                const existingIdx = list.findIndex(p => p.patient_id === parsed.patient_id);
-                const localItem = {
-                    patient_id: parsed.patient_id,
-                    name: parsed.full_name || parsed.name || 'Registered Patient',
-                    age: parsed.age || 30,
-                    gender: parsed.gender || 'Other',
-                    pin_hint: parsed.access_pin || `PIN-${parsed.patient_id.split('-').pop()}`,
-                    is_local_new: true,
-                    created_at: parsed.created_at || new Date().toISOString()
-                };
-                if (existingIdx >= 0) {
-                    list.splice(existingIdx, 1);
-                }
-                list.unshift(localItem);
-            }
-        }
-    } catch (e) { }
+    const list = [...DEMO_PATIENTS_FALLBACK];
 
     // Sort strictly by created_at descending so the newest 3 are always picked
     list.sort((a, b) => {
@@ -1187,13 +1170,14 @@ function handleHeroPatientLogin(patId, pinCode) {
     handlePatientLogin();
 }
 
-let patientLoginFailedAttempts = 0;
+let patientLoginPending = false;
 let patientLoginLockoutUntil = 0;
 
 async function handlePatientLogin() {
+    if (patientLoginPending) return;
     if (Date.now() < patientLoginLockoutUntil) {
         const remainingSecs = Math.ceil((patientLoginLockoutUntil - Date.now()) / 1000);
-        showToast(`Security Lockout Active: Too many failed login attempts. Please wait ${remainingSecs}s (DPDP Act 2023 Brute-Force Safeguard).`, "error", 4000);
+        showToast(`Please wait ${remainingSecs}s before signing in again.`, "error", 4000);
         return;
     }
 
@@ -1205,6 +1189,7 @@ async function handlePatientLogin() {
         return;
     }
 
+    patientLoginPending = true;
     try {
         const res = await fetch(apiUrl('/api/patient/login'), {
             method: 'POST',
@@ -1213,18 +1198,18 @@ async function handlePatientLogin() {
         });
 
         if (!res.ok) {
-            patientLoginFailedAttempts++;
-            if (patientLoginFailedAttempts >= 5) {
-                patientLoginLockoutUntil = Date.now() + 60000; // 60s lockout
-                patientLoginFailedAttempts = 0;
-                throw new Error("Maximum authentication attempts exceeded. Account locked for 60 seconds.");
+            if (res.status >= 500) throw new Error('Sign-in service unavailable. Please retry shortly.');
+            if (res.status === 429) {
+                const seconds = Number(res.headers.get('Retry-After'));
+                if (Number.isFinite(seconds) && seconds > 0) patientLoginLockoutUntil = Date.now() + seconds * 1000;
             }
             const err = await safeJson(res);
             throw new Error(err.detail || "Authentication failed. Please verify credentials.");
         }
 
-        patientLoginFailedAttempts = 0;
         const data = await safeJson(res);
+        if (!data.token || !data.patient?.patient_id) throw new Error('Incomplete login response. Please retry.');
+        document.getElementById('patient-pin-input').value = '';
         currentAuth.role = 'patient';
         currentAuth.token = data.token;
         currentAuth.patientId = data.patient.patient_id;
@@ -1259,7 +1244,7 @@ async function handlePatientLogin() {
         if (err.name === 'TypeError' || (err.message && err.message.includes('fetch'))) {
             // Check if patient matches demo data for seamless fallback during cold-starts
             const demoPatient = DEMO_PATIENTS_FALLBACK.find(p => p.patient_id.toUpperCase() === patientId.toUpperCase());
-            if (demoPatient) {
+            if (isMedlensDemoMode && demoPatient && pin === demoPatient.pin_hint) {
                 showToast("Connected via Offline Demo Mode (Backend waking up)", "info");
                 currentAuth.role = 'patient';
                 currentAuth.token = 'demo_token_' + demoPatient.patient_id;
@@ -1287,21 +1272,28 @@ async function handlePatientLogin() {
                 fetchAndRenderPatientReports();
                 return;
             }
-            showToast("Cloud server is spinning up (~25s). You can use demo accounts (e.g. PAT-1001) for instant evaluation.", "warning", 6000);
+            showToast("Unable to sign in. Check your connection and retry, or select Offline Demo Mode to explore sample profiles.", "warning", 6000);
         } else {
             showToast("Login Error: " + err.message, "error");
         }
+    } finally {
+        patientLoginPending = false;
     }
 }
 
 function handlePatientLogout() {
+    patientReports = [];
+    clearSessionAuth();
+    const id = document.getElementById('patient-id-input');
+    if (id) id.value = '';
+    const reports = document.getElementById('patient-reports-list-container');
+    if (reports) reports.replaceChildren();
     currentAuth.role = null;
     currentAuth.token = null;
     currentAuth.patientId = null;
     currentAuth.patientName = null;
     currentAuth.patientAge = null;
     currentAuth.patientGender = null;
-    clearSessionAuth();
     const pTot = document.getElementById('pstat-total-reports');
     if (pTot) pTot.innerText = '0';
     const pApt = document.getElementById('pstat-appointments');
@@ -1320,7 +1312,9 @@ function handlePatientLogout() {
 async function fetchAndRenderPatientReports() {
     if (!currentAuth.token || !currentAuth.patientId) return;
 
+    const sessionToken = currentAuth.token;
     const listContainer = document.getElementById('patient-reports-list-container');
+    if (!listContainer) return;
     listContainer.innerHTML = '<div style="text-align: center; padding: 20px;"><div class="spinner"></div><div style="margin-top: 8px; color: #94a3b8;">Loading official reports...</div></div>';
 
     try {
@@ -1329,7 +1323,9 @@ async function fetchAndRenderPatientReports() {
         });
 
         if (!res.ok) throw new Error("Failed to fetch reports.");
-        patientReports = await res.json();
+        const reports = await res.json();
+        if (currentAuth.token !== sessionToken) return;
+        patientReports = reports;
 
         const totEl = document.getElementById('pstat-total-reports');
         if (totEl) totEl.innerText = patientReports.length;
@@ -1408,7 +1404,8 @@ async function fetchAndRenderPatientReports() {
         }
 
     } catch (err) {
-        listContainer.innerHTML = `<div style="color: #f87171; padding: 15px;">Error retrieving reports: ${err.message}</div>`;
+        if (currentAuth.token !== sessionToken) return;
+        listContainer.innerHTML = `<div style="color: #f87171; padding: 15px;">Error retrieving reports: ${escapeHtml(err.message)}</div>`;
     }
 }
 
@@ -2425,9 +2422,9 @@ function quickLaunchStaffRole(username, password) {
 window.quickLaunchStaffRole = quickLaunchStaffRole;
 
 function handleAdminLogout() {
+    clearSessionAuth();
     currentAuth.role = null;
     currentAuth.token = null;
-    clearSessionAuth();
     const loginBox = document.getElementById('admin-login-box');
     const dashBox = document.getElementById('admin-dashboard-box');
     if (loginBox) loginBox.style.display = 'block';
@@ -2640,10 +2637,10 @@ async function handleRegisterPatient(e) {
     e.preventDefault();
     const payload = {
         name: document.getElementById('reg-name').value.trim(),
-        age: parseInt(document.getElementById('reg-age').value, 10),
-        gender: document.getElementById('reg-gender').value,
+        age: parseInt(document.getElementById('admin-reg-age').value, 10),
+        gender: document.getElementById('admin-reg-gender').value,
         contact: document.getElementById('reg-contact').value.trim(),
-        email: document.getElementById('reg-email').value.trim(),
+        email: document.getElementById('admin-reg-email').value.trim(),
         access_pin: document.getElementById('reg-pin').value.trim() || undefined
     };
 
@@ -3131,6 +3128,8 @@ function resetAnalyzerUpload() {
     document.getElementById('anl-file-info-box').style.display = 'none';
     document.getElementById('anl-review-card').style.display = 'none';
     document.getElementById('anl-results-sheet').style.display = 'none';
+    document.querySelectorAll('[id^="anl-meta-"]').forEach(field => { field.value = ''; });
+    document.getElementById('anl-params-tbody')?.replaceChildren();
 }
 
 async function triggerReportExtraction() {
@@ -3254,22 +3253,22 @@ function renderExtractedParametersTable(params) {
         }
 
         const isNormalized = p.original_name && p.normalized_name && (p.original_name.toLowerCase() !== p.normalized_name.toLowerCase());
-        const aliasHint = isNormalized ? `<div style="font-size: 0.72rem; color: var(--text-dim); margin-top: 2px;">(Original: ${p.original_name})</div>` : '';
+        const aliasHint = isNormalized ? `<div style="font-size: 0.72rem; color: var(--text-dim); margin-top: 2px;">(Original: ${escapeHtml(p.original_name)})</div>` : '';
 
         return `
-            <tr id="anl-row-${idx}" data-canonical-key="${p.canonical_key || ''}" style="${rowHighlight}">
+            <tr id="anl-row-${idx}" data-canonical-key="${escapeHtml(p.canonical_key || '')}" style="${rowHighlight}">
                 <td>
-                    <input type="text" class="anl-in-param" data-canonical-key="${p.canonical_key || ''}" value="${p.parameter || p.normalized_name || ''}" placeholder="e.g. Hemoglobin" style="padding: 6px 10px; font-weight: 600; width: 100%;">
+                    <input type="text" class="anl-in-param" data-canonical-key="${escapeHtml(p.canonical_key || '')}" value="${escapeHtml(p.parameter || p.normalized_name || '')}" placeholder="e.g. Hemoglobin" style="padding: 6px 10px; font-weight: 600; width: 100%;">
                     ${aliasHint}
                 </td>
                 <td>
-                    <input type="number" step="any" class="anl-in-val" value="${p.value !== undefined && p.value !== 'Not extracted' ? p.value : ''}" placeholder="e.g. 8.5" style="padding: 6px 10px; font-weight: 700; color: var(--primary); width: 100%;">
+                    <input type="number" step="any" class="anl-in-val" value="${escapeHtml(p.value !== undefined && p.value !== 'Not extracted' ? p.value : '')}" placeholder="e.g. 8.5" style="padding: 6px 10px; font-weight: 700; color: var(--primary); width: 100%;">
                 </td>
                 <td>
-                    <input type="text" class="anl-in-unit" value="${p.unit || ''}" placeholder="e.g. g/dL" style="padding: 6px 10px; width: 100%;">
+                    <input type="text" class="anl-in-unit" value="${escapeHtml(p.unit || '')}" placeholder="e.g. g/dL" style="padding: 6px 10px; width: 100%;">
                 </td>
                 <td>
-                    <input type="text" class="anl-in-ref" value="${p.reference_range || ''}" placeholder="e.g. 12.0 - 15.5" style="padding: 6px 10px; width: 100%;">
+                    <input type="text" class="anl-in-ref" value="${escapeHtml(p.reference_range || '')}" placeholder="e.g. 12.0 - 15.5" style="padding: 6px 10px; width: 100%;">
                 </td>
                 <td>
                     <select class="anl-in-status" style="padding: 6px 8px; font-size: 0.8rem; font-weight: 700; width: 100%;">
@@ -3383,7 +3382,9 @@ function getReviewedParameters() {
 
         if (paramIn && paramIn.value.trim()) {
             const valNum = valIn && valIn.value.trim() !== '' ? parseFloat(valIn.value) : null;
-            const cKey = paramIn.getAttribute('data-canonical-key') || r.getAttribute('data-canonical-key') || '';
+            const cKey = paramIn.value.trim() === paramIn.defaultValue.trim()
+                ? paramIn.getAttribute('data-canonical-key') || r.getAttribute('data-canonical-key') || ''
+                : '';
             params.push({
                 parameter: paramIn.value.trim(),
                 canonical_key: cKey,
@@ -3404,7 +3405,15 @@ async function triggerFinalAIAnalysis() {
         return;
     }
 
+    if (!params.some(p => Number.isFinite(p.value))) {
+        showToast('Enter at least one numeric result before running analysis.', 'warning');
+        return;
+    }
     const reviewedMeta = getReviewedMetadata();
+    if (!currentAuth.token && reviewedMeta.patient_id) {
+        if (!confirm('Sign in to save this report to a patient record. Continue without the patient ID?')) return;
+        delete reviewedMeta.patient_id;
+    }
 
     const loadingEl = document.getElementById('anl-analysis-loading');
     const sourceFile = selectedAnalyzerFile;
@@ -3436,7 +3445,7 @@ async function triggerFinalAIAnalysis() {
     }, 1000);
 
 
-    setTimeout(() => { completeStep(3); activateStep(4); }, 3000);
+    const stepTimer = setTimeout(() => { completeStep(3); activateStep(4); }, 3000);
 
     const payload = {
         parameters: params,
@@ -3445,10 +3454,10 @@ async function triggerFinalAIAnalysis() {
         file_type: selectedAnalyzerFile ? selectedAnalyzerFile.name.split('.').pop().toUpperCase() : "CUSTOM",
         language: window._selectedLanguage || 'English',
         patient_meta: {
-            patient_id: reviewedMeta.patient_id || currentAuth.patientId || "DEMO-001",
+            patient_id: reviewedMeta.patient_id || currentAuth.patientId || null,
             name: reviewedMeta.patient_name || currentAuth.patientName || "",
-            age: reviewedMeta.age || (currentAuth.patientAge || 32),
-            gender: reviewedMeta.gender || (currentAuth.patientGender || "Female"),
+            age: reviewedMeta.age ?? currentAuth.patientAge ?? null,
+            gender: reviewedMeta.gender || currentAuth.patientGender || null,
             language: window._selectedLanguage || 'English'
         }
     };
@@ -3472,7 +3481,7 @@ async function triggerFinalAIAnalysis() {
 
         const analysisData = await safeJson(res);
         if (sourceFile !== selectedAnalyzerFile) return;
-        completeStep(2); completeStep(4);
+        completeStep(2); completeStep(3); completeStep(4);
         renderVisualHealthSummary(analysisData);
         resultsSheet.style.display = 'block';
         resultsSheet.scrollIntoView({ behavior: 'smooth' });
@@ -3481,8 +3490,9 @@ async function triggerFinalAIAnalysis() {
         loadPublicPatients();
         if (currentAuth.role === 'admin') loadAdminData();
     } catch (err) {
-        alert("AI Analysis Notice: " + err.message);
+        if (sourceFile === selectedAnalyzerFile) alert("AI Analysis Notice: " + err.message);
     } finally {
+        clearTimeout(stepTimer);
         clearInterval(timerInterval);
         loadingEl.style.display = 'none';
     }
@@ -4156,16 +4166,16 @@ async function runReportComparison() {
 
         summaryBar.innerHTML = `
             <div style="background: #ecfdf5; border: 1px solid #a7f3d0; padding: 8px 16px; border-radius: 8px; font-size: 0.84rem; font-weight: 700; color: #047857;">
-                🟢 Improving: ${summary.improving}
+                🟢 Improving: ${escapeHtml(summary.improving)}
             </div>
             <div style="background: #fef2f2; border: 1px solid #fecaca; padding: 8px 16px; border-radius: 8px; font-size: 0.84rem; font-weight: 700; color: #b91c1c;">
-                🔴 Worsening: ${summary.worsening}
+                🔴 Worsening: ${escapeHtml(summary.worsening)}
             </div>
             <div style="background: #f1f5f9; border: 1px solid #e2e8f0; padding: 8px 16px; border-radius: 8px; font-size: 0.84rem; font-weight: 700; color: #475569;">
-                ⚪ Stable: ${summary.stable}
+                ⚪ Stable: ${escapeHtml(summary.stable)}
             </div>
             <div style="margin-left: auto; font-size: 0.8rem; color: var(--text-dim); align-self: center;">
-                Matched <strong>${data.total_matched}</strong> biomarkers
+                Matched <strong>${escapeHtml(data.total_matched)}</strong> biomarkers
             </div>
         `;
 
@@ -4174,20 +4184,20 @@ async function runReportComparison() {
         } else {
             tbody.innerHTML = comparisons.map(c => {
                 const deltaSign = c.delta > 0 ? `+${c.delta}` : `${c.delta}`;
-                const pctSign = c.pct_change > 0 ? `+${c.pct_change}%` : `${c.pct_change}%`;
+                const pctSign = c.pct_change == null ? 'N/A' : c.pct_change > 0 ? `+${c.pct_change}%` : `${c.pct_change}%`;
                 const pillClass = c.status === 'improving' ? 'improving' : (c.status === 'worsening' ? 'worsening' : 'stable');
                 const pillIcon = c.status === 'improving' ? '🟢' : (c.status === 'worsening' ? '🔴' : '⚪');
 
                 return `
                     <tr>
-                        <td><strong>${c.parameter}</strong></td>
-                        <td>${c.baseline} <span style="font-size: 0.75rem; color: var(--text-dim);">${c.unit}</span></td>
-                        <td><strong style="color: var(--primary);">${c.current}</strong> <span style="font-size: 0.75rem; color: var(--text-dim);">${c.unit}</span></td>
-                        <td style="font-weight: 700; font-family: monospace;">${deltaSign}</td>
-                        <td style="font-weight: 600; font-family: monospace;">${pctSign}</td>
+                        <td><strong>${escapeHtml(c.parameter)}</strong></td>
+                        <td>${escapeHtml(c.baseline)} <span style="font-size: 0.75rem; color: var(--text-dim);">${escapeHtml(c.unit)}</span></td>
+                        <td><strong style="color: var(--primary);">${escapeHtml(c.current)}</strong> <span style="font-size: 0.75rem; color: var(--text-dim);">${escapeHtml(c.unit)}</span></td>
+                        <td style="font-weight: 700; font-family: monospace;">${escapeHtml(deltaSign)}</td>
+                        <td style="font-weight: 600; font-family: monospace;">${escapeHtml(pctSign)}</td>
                         <td style="text-align: center;">
                             <span class="delta-pill ${pillClass}">
-                                <span>${pillIcon}</span> ${c.status}
+                                <span>${pillIcon}</span> ${escapeHtml(c.status)}
                             </span>
                         </td>
                     </tr>
@@ -6111,7 +6121,7 @@ async function loadAdminReportedIssues() {
             `;
         }).join('');
     } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:20px; color:#ef4444;">Error loading issues: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:20px; color:#ef4444;">Error loading issues: ${escapeHtml(err.message)}</td></tr>`;
     }
 }
 
@@ -6190,7 +6200,7 @@ async function loadAdminReminders() {
         checkGatewayStatus();
         loadSmsHistoryTable();
     } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:20px; color:#ef4444;">Error: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:20px; color:#ef4444;">Error: ${escapeHtml(err.message)}</td></tr>`;
     }
 }
 
@@ -6504,7 +6514,7 @@ async function loadSmsHistoryTable() {
             `;
         }).join('');
     } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: #ef4444; padding: 10px;">Error loading outbox: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: #ef4444; padding: 10px;">Error loading outbox: ${escapeHtml(err.message)}</td></tr>`;
     }
 }
 
@@ -7769,6 +7779,14 @@ async function dischargeAdmittedPatient(admissionId) {
 // =========================================================
 
 let lastRegisteredAppointment = null;
+let bookingPending = false;
+try { localStorage.removeItem('medlens_last_registered_patient'); } catch {}
+
+function localBookingDate() {
+    const date = new Date();
+    return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'),
+        String(date.getDate()).padStart(2, '0')].join('-');
+}
 
 function openPatientRegistrationModal() {
     const modal = document.getElementById('modal-patient-registration');
@@ -7776,10 +7794,9 @@ function openPatientRegistrationModal() {
     if (typeof lockBodyScroll === 'function') lockBodyScroll();
 
     const dateInput = document.getElementById('reg-date');
-    if (dateInput && !dateInput.value) {
-        const today = new Date().toISOString().split('T')[0];
-        dateInput.value = today;
-        dateInput.min = today;
+    if (dateInput) {
+        dateInput.min = localBookingDate();
+        if (dateInput.value < dateInput.min) dateInput.value = dateInput.min;
     }
 
     modal.style.display = 'flex';
@@ -7937,24 +7954,38 @@ function onRegDeptChange(dept) {
         'Dr. Rajesh Varma (MD, DM - Senior Interventional Cardiologist)'
     ];
 
-    let optionsHtml = `<option value="__REDIRECT_SYMPTOMS_AI__" style="background: #e0f2fe; color: #0369a1; font-weight: 800;">🤔 DON'T KNOW WHICH DOCTOR TO CONSULT? (Ask Symptoms AI →)</option>`;
+    let optionsHtml = `<option value="">Select a doctor</option><option value="__REDIRECT_SYMPTOMS_AI__" style="background: #e0f2fe; color: #0369a1; font-weight: 800;">🤔 DON'T KNOW WHICH DOCTOR TO CONSULT? (Ask Symptoms AI →)</option>`;
     optionsHtml += docs.map(d => `<option value="${d}">${d}</option>`).join('');
     docSelect.innerHTML = optionsHtml;
 }
 
 async function handlePatientRegistrationSubmit(event) {
-    if (event) event.preventDefault();
+    event?.preventDefault();
+    if (bookingPending) return;
+    lastRegisteredAppointment = null;
+    const form = event?.currentTarget || document.querySelector('#modal-patient-registration form');
+    if (!form?.reportValidity()) return;
+    const submit = form.querySelector('[type="submit"]');
+    const previousLabel = submit?.innerHTML;
+    bookingPending = true;
+    if (submit) {
+        submit.disabled = true;
+        submit.textContent = 'Booking…';
+    }
     try {
         const fullName = (document.getElementById('reg-full-name')?.value || '').trim();
         const phone = (document.getElementById('reg-phone')?.value || '').trim();
-        const age = parseInt(document.getElementById('reg-age')?.value) || 30;
-        const gender = document.getElementById('reg-gender')?.value || 'Male';
+        const age = Number(document.getElementById('reg-age').value);
+        const gender = document.getElementById('reg-gender').value;
         const email = (document.getElementById('reg-email')?.value || '').trim();
         const address = (document.getElementById('reg-address')?.value || '').trim();
         const department = document.getElementById('reg-department')?.value || 'General Medicine';
-        const doctorName = document.getElementById('reg-doctor')?.value || 'Dr. K. Rama Murty';
-        const appointmentDate = document.getElementById('reg-date')?.value || new Date().toISOString().split('T')[0];
-        const timeSlot = document.getElementById('reg-time-slot')?.value || '10:00 AM - 10:30 AM';
+        const doctorName = document.getElementById('reg-doctor').value;
+        const appointmentDate = document.getElementById('reg-date').value;
+        const timeSlot = document.getElementById('reg-time-slot').value;
+        if (!fullName || !phone || !age || !gender) throw new Error('Complete your contact and patient details.');
+        if (!doctorName || doctorName === '__REDIRECT_SYMPTOMS_AI__') throw new Error('Select a doctor.');
+        if (appointmentDate < localBookingDate()) throw new Error('Choose today or a future date.');
         const symptoms = (document.getElementById('reg-symptoms')?.value || '').trim();
 
         const isInsured = document.querySelector('input[name="reg-insurance-toggle"]:checked')?.value === 'yes';
@@ -7982,7 +8013,9 @@ async function handlePatientRegistrationSubmit(event) {
             policy_number: policyNumber
         };
 
-        const res = await fetch(apiUrl('/api/operations/patients'), {
+        const endpoint = window.AVENQRA_PORTAL_MODE === 'hospital'
+            ? '/api/operations/patients' : '/api/appointments/register';
+        const res = await fetch(apiUrl(endpoint), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -7995,30 +8028,25 @@ async function handlePatientRegistrationSubmit(event) {
         if (!res.ok) throw new Error(data.detail || 'Registration failed');
 
         const assignedPatId = data.patient_id || data.appointment?.patient_id;
-        const assignedPin = data.pin || data.access_pin || data.appointment?.access_pin || `PIN-${assignedPatId ? assignedPatId.split('-').pop() : '1001'}`;
-        const aptId = data.appointment_id || data.appointment?.appointment_id || `APT-${Date.now().toString().slice(-6)}`;
-
-        lastRegisteredAppointment = {
-            patient_id: assignedPatId,
-            access_pin: assignedPin,
-            appointment_id: aptId,
-            full_name: fullName,
-            name: fullName,
-            age: age,
-            gender: gender
-        };
-
-        try {
-            localStorage.setItem('medlens_last_registered_patient', JSON.stringify(lastRegisteredAppointment));
-        } catch (e) { }
+        const assignedPin = data.pin || data.access_pin || data.appointment?.access_pin || data.appointment?.pin || '';
+        const aptId = data.appointment_id || data.appointment?.appointment_id;
+        if (!assignedPatId || !aptId) {
+            showToast('Booking could not be confirmed. Check with reception before booking again.', 'warning');
+            return;
+        }
+        lastRegisteredAppointment = { patient_id: assignedPatId, access_pin: assignedPin };
 
         // Populate Success Slip
         const slipAptId = document.getElementById('slip-apt-id');
-        if (slipAptId) slipAptId.textContent = aptId;
+        if (slipAptId) {
+            const appointment = data.appointment || data;
+            slipAptId.textContent = [aptId, appointment.token_number,
+                appointment.room_number && 'Room ' + appointment.room_number].filter(Boolean).join(' · ');
+        }
         const slipPatId = document.getElementById('slip-patient-id');
         if (slipPatId) slipPatId.textContent = assignedPatId;
         const slipPatPin = document.getElementById('slip-patient-pin');
-        if (slipPatPin) slipPatPin.textContent = assignedPin;
+        if (slipPatPin) slipPatPin.textContent = assignedPin || 'Use your existing PIN';
         const slipPatName = document.getElementById('slip-patient-name');
         if (slipPatName) slipPatName.textContent = fullName;
         const slipAgeGender = document.getElementById('slip-age-gender');
@@ -8032,34 +8060,45 @@ async function handlePatientRegistrationSubmit(event) {
         const slipTime = document.getElementById('slip-time');
         if (slipTime) slipTime.textContent = timeSlot;
 
+        form.reset();
+        toggleRegInsuranceFields(false);
+        onRegDeptChange(document.getElementById('reg-department').value);
         closePatientRegistrationModal();
 
         // Open Confirmation Slip Modal
         const successModal = document.getElementById('modal-appointment-success');
         if (successModal) successModal.style.display = 'flex';
 
-        // Immediately update all metrics, tables & public login directory
-        if (typeof updateReceptionistHeroStats === 'function') {
+        if (window.AVENQRA_PORTAL_MODE === 'hospital') {
             updateReceptionistHeroStats();
-        }
-        if (typeof loadReceptionistPatients === 'function') {
             loadReceptionistPatients();
-        }
-        if (typeof loadPublicPatients === 'function') {
             loadPublicPatients();
-        }
-        if (typeof loadPatientAppointments === 'function' && assignedPatId) {
+        } else if (currentAuth.patientId === assignedPatId) {
             loadPatientAppointments(assignedPatId);
         }
     } catch (err) {
-        console.error("Error submitting patient registration:", err);
-        alert(`❌ Registration Failed: ${err.message || 'Server error'}`);
+        if (lastRegisteredAppointment) { showToast('Booked. Refresh to update the list.', 'info'); return; }
+        showToast(err instanceof TypeError
+            ? 'Connection interrupted. Check with reception before booking again.'
+            : err.message || 'Registration failed.', 'error');
+    } finally {
+        bookingPending = false;
+        if (submit) {
+            submit.disabled = false;
+            submit.innerHTML = previousLabel;
+        }
     }
 }
 
 function closeAppointmentSuccessModal() {
+    lastRegisteredAppointment = null;
     const modal = document.getElementById('modal-appointment-success');
-    if (modal) modal.style.display = 'none';
+    if (modal) {
+        modal.style.display = 'none';
+        modal.querySelectorAll('[id^="slip-"]').forEach(field => {
+            if (!field.children.length) field.textContent = '';
+        });
+    }
 }
 
 function printAppointmentSlip() {
@@ -8067,22 +8106,17 @@ function printAppointmentSlip() {
 }
 
 function goToPatientPortalWithCredentials() {
-    if (!lastRegisteredAppointment) {
-        try {
-            const saved = localStorage.getItem('medlens_last_registered_patient');
-            if (saved) lastRegisteredAppointment = JSON.parse(saved);
-        } catch (e) { }
-    }
-
+    const booking = lastRegisteredAppointment;
     closeAppointmentSuccessModal();
     switchView('patient');
 
-    if (lastRegisteredAppointment && lastRegisteredAppointment.patient_id) {
+    if (booking?.patient_id) {
         const idInput = document.getElementById('patient-id-input');
         const pinInput = document.getElementById('patient-pin-input');
         if (idInput && pinInput) {
-            idInput.value = lastRegisteredAppointment.patient_id;
-            pinInput.value = lastRegisteredAppointment.access_pin || '';
+            idInput.value = booking.patient_id;
+            pinInput.value = booking.access_pin || '';
+            if (!booking.access_pin) return pinInput.focus();
             setTimeout(() => {
                 if (typeof handlePatientLogin === 'function') {
                     handlePatientLogin();
@@ -8183,6 +8217,16 @@ function fillStaffDemo(username, password) {
 }
 
 function handleStaffLogout() {
+    clearReportSession();
+    if (staffAuth.token) {
+        fetch(apiUrl('/api/auth/logout'), {
+            method: 'POST', headers: { Authorization: 'Bearer ' + staffAuth.token }
+        }).catch(() => {});
+    }
+    sessionStorage.removeItem('medlens_staff_token');
+    window.__activeCaseToken = null;
+    allPatients = [];
+    closeAppointmentSuccessModal();
     staffAuth = { token: null, staffId: null, name: null, role: null, department: null };
     localStorage.removeItem('medlens_staff_token');
     localStorage.removeItem('medlens_staff_id');
@@ -8437,7 +8481,7 @@ async function loadReceptionistPatients(query = '') {
             `;
         }).join('');
     } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: #991b1b;">Error loading patients: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: #991b1b;">Error loading patients: ${escapeHtml(err.message)}</td></tr>`;
     }
 }
 
@@ -12194,7 +12238,11 @@ function setupTableSearch() {
                 if (row.cells.length === 1 && row.cells[0].colSpan > 1) continue;
                 total++;
                 const values = Array.from(row.querySelectorAll('input, textarea'), field => field.value);
-                const text = [row.textContent, ...values].join(' ').toLowerCase();
+                const cells = Array.from(row.cells, cell => {
+                    const select = cell.querySelector?.('select');
+                    return select ? select.selectedOptions[0]?.textContent : cell.textContent;
+                });
+                const text = [...cells, ...values].join(' ').toLowerCase();
                 const match = terms.every(term => text.includes(term));
                 row.classList.toggle('search-miss', !match);
                 if (match) shown++;
@@ -12202,8 +12250,14 @@ function setupTableSearch() {
             bar.hidden = !terms.length && total < 4;
             clear.hidden = !input.value;
             count.textContent = shown + ' of ' + total + ' rows';
+            if (table.id === 'anl-params-table' && shown < total) {
+                count.textContent += ' (analysis includes all rows)';
+            }
         }
         input.addEventListener('input', filterRows);
+        input.addEventListener('keydown', event => {
+            if (event.key === 'Enter') event.preventDefault();
+        });
         clear.addEventListener('click', () => {
             input.value = '';
             filterRows();
