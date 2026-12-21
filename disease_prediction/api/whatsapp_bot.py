@@ -1,7 +1,7 @@
 """
 MEDLENS AI - Twilio WhatsApp Chatbot Engine
 ============================================
-Full multi-turn conversational chatbot with persistent SQLite session state.
+Full multi-turn conversational chatbot with persistent Supabase session state.
 Handles: symptom triage, patient report lookup, ML predictions, emergency guidance, doctor finder.
 
 Twilio WhatsApp Sandbox: whatsapp:+14155238886
@@ -10,7 +10,7 @@ Webhook: POST /api/whatsapp/webhook
 
 import os 
 import json 
-import sqlite3 
+
 import re 
 import requests as _requests 
 from datetime import datetime ,timedelta 
@@ -39,35 +39,13 @@ STATE_EMERGENCY ="EMERGENCY_INPUT"
 SESSION_TTL_HOURS =4 
 
 
-_DB_PATH =Path (__file__ ).resolve ().parent .parent /"pathology.db"
-
-
-def _get_conn ():
-    conn =sqlite3 .connect (str (_DB_PATH ))
-    conn .row_factory =sqlite3 .Row 
-    return conn 
-
-
-def _ensure_session_table ():
-    """Create whatsapp_sessions table if it does not exist."""
-    conn =_get_conn ()
-    conn .execute ("""
-        CREATE TABLE IF NOT EXISTS whatsapp_sessions (
-            phone        TEXT PRIMARY KEY,
-            state        TEXT NOT NULL DEFAULT 'MENU',
-            patient_id   TEXT,
-            patient_name TEXT,
-            data         TEXT,
-            updated_at   TEXT NOT NULL
-        )
-    """)
-    conn .commit ()
-    conn .close ()
+def _get_conn():
+    from disease_prediction.api.database import get_db_connection
+    return get_db_connection()
 
 
 def get_session (phone :str )->Dict [str ,Any ]:
     """Retrieve or initialise a session for a given phone number."""
-    _ensure_session_table ()
     conn =_get_conn ()
     row =conn .execute ("SELECT * FROM whatsapp_sessions WHERE phone = ?",(phone ,)).fetchone ()
     conn .close ()
@@ -86,7 +64,6 @@ def get_session (phone :str )->Dict [str ,Any ]:
 def save_session (phone :str ,state :str ,patient_id :Optional [str ]=None ,
 patient_name :Optional [str ]=None ,data :Optional [Dict ]=None ):
     """Upsert a session record."""
-    _ensure_session_table ()
     conn =_get_conn ()
     conn .execute ("""
         INSERT INTO whatsapp_sessions (phone, state, patient_id, patient_name, data, updated_at)
@@ -105,7 +82,6 @@ patient_name :Optional [str ]=None ,data :Optional [Dict ]=None ):
 
 def clear_session (phone :str ):
     """Delete a session (reset conversation)."""
-    _ensure_session_table ()
     conn =_get_conn ()
     conn .execute ("DELETE FROM whatsapp_sessions WHERE phone = ?",(phone ,))
     conn .commit ()
@@ -496,7 +472,7 @@ def get_doctors_for_whatsapp (query :str ="")->str :
 
 
 def _direct_db_patient_login (patient_id :str ,pin :str )->Optional [Dict ]:
-    """Authenticate patient directly against the SQLite DB (no HTTP overhead)."""
+    """Authenticate patient directly against the Supabase DB (no HTTP overhead)."""
     try :
         try :
             from disease_prediction .api import database as db_mod 
@@ -540,7 +516,7 @@ def _direct_db_patient_login (patient_id :str ,pin :str )->Optional [Dict ]:
 
 
 def _direct_db_get_reports (patient_id :str )->List [Dict ]:
-    """Fetch patient reports directly from SQLite DB."""
+    """Fetch patient reports directly from Supabase DB."""
     try :
         conn =_get_conn ()
         rows =conn .execute (
@@ -555,7 +531,7 @@ def _direct_db_get_reports (patient_id :str )->List [Dict ]:
 
 
 def _direct_db_get_predictions (patient_id :str )->Optional [Dict ]:
-    """Fetch latest ML prediction for patient directly from SQLite DB."""
+    """Fetch latest ML prediction for patient directly from Supabase DB."""
     try :
         conn =_get_conn ()
         row =conn .execute (

@@ -5177,28 +5177,6 @@ const BIOMARKER_DB = {
     }
 };
 
-function selectBiomarker(bioKey) {
-    const data = BIOMARKER_DB[bioKey];
-    if (!data || !document.getElementById('bio-name')) return;
-
-    document.querySelectorAll('.bio-chip-btn').forEach(btn => btn.classList.remove('active'));
-    const activeBtn = document.getElementById(`bio-btn-${bioKey}`);
-    if (activeBtn) activeBtn.classList.add('active');
-
-    document.getElementById('bio-name').textContent = data.name;
-    document.getElementById('bio-category').textContent = data.category;
-    document.getElementById('bio-range').textContent = data.normalRange;
-    document.getElementById('bio-desc').textContent = data.desc;
-    document.getElementById('bio-high').textContent = data.highMeaning;
-    document.getElementById('bio-low').textContent = data.lowMeaning;
-    document.getElementById('bio-tests').textContent = data.tests;
-
-    const pointer = document.getElementById('bio-pointer');
-    if (pointer) {
-        pointer.style.left = data.pointerPos;
-    }
-}
-
 const JOURNEY_STEPS_INFO = [
     {
         title: "1. Smart Barcoded Sample Collection & Verification",
@@ -6167,7 +6145,7 @@ async function loadAdminReminders() {
     tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:20px; color:#64748b;">Loading care directives and reminders...</td></tr>`;
 
     try {
-        let targetPatients = (allPatients && allPatients.length) ? allPatients : [{ patient_id: 'PAT-1001' }];
+        let targetPatients = (allPatients && allPatients.length) ? allPatients : [];
         const headers = {};
         if (currentAuth.token) headers['Authorization'] = `Bearer ${currentAuth.token}`;
 
@@ -6293,12 +6271,12 @@ function openSendCareReminderModal(patientId, issueId) {
     const select = document.getElementById('rem-patient-id');
     if (select) {
         select.innerHTML = '';
-        const list = (allPatients && allPatients.length) ? allPatients : [
-            { patient_id: 'PAT-1001', name: 'Rajesh Kumar' },
-            { patient_id: 'PAT-1002', name: 'Priya Sharma' },
-            { patient_id: 'PAT-1003', name: 'Ananya Rao' },
-            { patient_id: 'PAT-1004', name: 'Sunita Nair' }
-        ];
+        const list = isMedlensDemoMode ? [] : (allPatients || []);
+        if (!list.length || (patientId && !list.some(p => p.patient_id === patientId))) {
+            showToast("Load the patient directory and verify the recipient before sending a reminder.", "warning");
+            return;
+        }
+        select.add(new Option('Select a patient', ''));
 
         list.forEach(p => {
             const opt = document.createElement('option');
@@ -7615,56 +7593,11 @@ function filterBedsByTier(tier) {
     loadSupabaseBedInventory(tier);
 }
 
-async function loadSupabaseAdmissions() {
-    try {
-        const tbody = document.getElementById('supabase-admissions-tbody');
-        if (!tbody) return;
-
-        const res = await fetch(apiUrl('/api/operations/admissions'));
-        if (!res.ok) return;
-        const data = await res.json();
-        const admissions = data.admissions || [];
-
-        if (admissions.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; padding: 20px; color: #94a3b8;">No admissions recorded in Supabase yet. Click <strong>"Admit Patient &amp; Assign Bed"</strong> above to register an admission.</td></tr>`;
-            return;
-        }
-
-        tbody.innerHTML = admissions.map(a => {
-            const isIns = a.has_insurance;
-            const insBadge = isIns ? '<span class="ops-ward-badge badge-optimal">✓ Yes (Insured)</span>' : '<span class="ops-ward-badge badge-warning">Self Pay</span>';
-            const isActive = a.status === 'Active';
-            const statusBadge = isActive ? 'badge-critical' : 'badge-optimal';
-
-            return `
-                <tr>
-                    <td><strong>${a.full_name}</strong><div style="font-size: 0.75rem; color: #64748b; font-family: monospace;">${a.patient_id}</div></td>
-                    <td>${a.age || 'N/A'} yrs &bull; ${a.gender || 'N/A'}</td>
-                    <td>${insBadge}</td>
-                    <td style="font-size: 0.8rem;">${a.policy_number || 'N/A'}<div style="font-size: 0.72rem; color: #64748b;">${a.insurance_provider || ''}</div></td>
-                    <td><span class="ops-ward-badge ${a.preferred_bed_type === 'Premium' ? 'badge-warning' : (a.preferred_bed_type === 'AC' ? 'badge-info' : 'badge-optimal')}">${a.preferred_bed_type}</span></td>
-                    <td><strong>${a.assigned_bed_id || 'Unassigned'}</strong><div style="font-size: 0.74rem; color: #64748b;">${a.assigned_ward || ''}</div></td>
-                    <td><span class="ops-ward-badge ${statusBadge}">${a.status}</span></td>
-                    <td>
-                        ${isActive ? `
-                            <button type="button" class="btn-secondary" style="font-size: 0.74rem; padding: 4px 8px; color: #dc2626;" onclick="dischargeAdmittedPatient('${a.admission_id}')">
-                                Discharge
-                            </button>
-                        ` : `<span style="font-size: 0.75rem; color: #94a3b8;">Completed</span>`}
-                    </td>
-                </tr>
-            `;
-        }).join('');
-
-    } catch (err) {
-        console.error("Error loading admissions:", err);
-    }
-}
-
 async function openAdmissionModal(prefillTier = 'General', prefillBedId = '', prefillWard = '') {
     const modal = document.getElementById('modal-patient-admission');
     if (!modal) return;
 
+    modal.querySelector('form')?.reset();
     const bedTypeSelect = document.getElementById('adm-preferred-bed-type');
     if (bedTypeSelect && prefillTier) bedTypeSelect.value = prefillTier;
 
@@ -7705,7 +7638,7 @@ async function onAdmissionBedTypeChange(bedType, selectedBedId = '', selectedWar
         }
 
         const data = await res.json();
-        const availableBeds = data.beds || [];
+        const availableBeds = Array.isArray(data) ? data : data.beds || [];
 
         if (availableBeds.length === 0) {
             bedSelect.innerHTML = `<option value="">No ${bedType} beds available right now</option>`;
@@ -7742,12 +7675,15 @@ async function handlePatientAdmissionSubmit(event) {
         const preferredBedType = document.getElementById('adm-preferred-bed-type').value;
         const bedSelect = document.getElementById('adm-assigned-bed-select');
         const assignedBedId = bedSelect ? bedSelect.value : null;
+        if (!assignedBedId) return alert('Select an available bed.');
+        const email = document.getElementById('adm-email').value.trim();
         const assignedWard = (bedSelect && bedSelect.selectedOptions[0]) ? bedSelect.selectedOptions[0].getAttribute('data-ward') : null;
         const admittingDept = document.getElementById('adm-admitting-dept').value;
         const doctor = document.getElementById('adm-doctor').value;
 
         const payload = {
             full_name: fullName,
+            email,
             patient_id: patientId || undefined,
             age: age,
             gender: gender,
@@ -8606,131 +8542,13 @@ function openPatientAdmissionModal(patId = '', patName = '', patPhone = '', patE
     const modal = document.getElementById('modal-patient-admission') || document.getElementById('modal-admission');
     if (!modal) return;
 
-    if (patId) {
-        const idEl = document.getElementById('adm-patient-id');
-        if (idEl) idEl.value = patId;
-    }
-    if (patName) {
-        const nameEl = document.getElementById('adm-full-name') || document.getElementById('adm-patient-name');
-        if (nameEl) nameEl.value = patName;
-    }
-    if (patPhone) {
-        const phoneEl = document.getElementById('adm-phone');
-        if (phoneEl) phoneEl.value = patPhone;
-    }
-    if (patEmail) {
-        const emailEl = document.getElementById('adm-email');
-        if (emailEl) emailEl.value = patEmail;
-    }
-
-    // Fetch and populate available beds dropdown
-    const tier = document.getElementById('adm-preferred-bed-type')?.value || 'General';
-    fetchAvailableBedsForAdmission(tier);
-
+    modal.querySelector('form')?.reset();
+    document.getElementById('adm-patient-id').value = patId;
+    document.getElementById('adm-full-name').value = patName;
+    document.getElementById('adm-phone').value = patPhone;
+    document.getElementById('adm-email').value = patEmail;
+    onAdmissionBedTypeChange(document.getElementById('adm-preferred-bed-type').value);
     modal.style.display = 'flex';
-}
-
-function closeAdmissionModal() {
-    const modal = document.getElementById('modal-patient-admission') || document.getElementById('modal-admission');
-    if (modal) modal.style.display = 'none';
-}
-
-async function fetchAvailableBedsForAdmission(tier = 'General') {
-    const select = document.getElementById('adm-assigned-bed-select');
-    if (!select) return;
-
-    select.innerHTML = `<option value="">Loading live beds...</option>`;
-
-    try {
-        const res = await fetch(apiUrl('/api/operations/beds/inventory'));
-        if (res.ok) {
-            const beds = await safeJson(res);
-            const availBeds = Array.isArray(beds) ? beds.filter(b => b.status === 'Available' && (!tier || b.bed_type === tier || b.tier === tier)) : [];
-
-            if (availBeds.length === 0) {
-                select.innerHTML = `<option value="">🔴 BED QUOTA FULL in this category</option>`;
-                select.disabled = true;
-            } else {
-                select.disabled = false;
-                select.innerHTML = availBeds.map(b => `<option value="${b.bed_id}">${b.bed_id} — ${b.ward_name} (${b.bed_number || b.bed_id})</option>`).join('');
-            }
-        }
-    } catch (e) {
-        select.innerHTML = `<option value="BED-GWA-G01">BED-GWA-G01 (General Ward A)</option>`;
-    }
-}
-
-function onAdmissionBedTypeChange(tier) {
-    fetchAvailableBedsForAdmission(tier);
-}
-
-async function handlePatientAdmissionSubmit(e) {
-    if (e) e.preventDefault();
-
-    const patId = document.getElementById('adm-patient-id')?.value;
-    const patName = document.getElementById('adm-full-name')?.value || document.getElementById('adm-patient-name')?.value;
-    const age = parseInt(document.getElementById('adm-age')?.value) || 30;
-    const gender = document.getElementById('adm-gender')?.value || 'Other';
-    const phone = document.getElementById('adm-phone')?.value;
-    const email = document.getElementById('adm-email')?.value;
-    const bedTier = document.getElementById('adm-preferred-bed-type')?.value || 'General';
-    const bedId = document.getElementById('adm-assigned-bed-select')?.value;
-    const dept = document.getElementById('adm-admitting-dept')?.value || 'General Medicine';
-    const doctor = document.getElementById('adm-doctor')?.value || 'Dr. Ramesh Gupta';
-
-    const isInsured = document.querySelector('input[name="adm-insurance-toggle"]:checked')?.value === 'yes';
-    const provider = isInsured ? document.getElementById('adm-insurance-provider')?.value : 'Self Pay';
-    const policy = isInsured ? document.getElementById('adm-policy-number')?.value : null;
-
-    if (!bedId) {
-        alert('🔴 BED QUOTA FULL: No available bed in this tier. Please choose another tier or free an occupied bed.');
-        return;
-    }
-
-    try {
-        const payload = {
-            patient_id: patId,
-            patient_name: patName,
-            full_name: patName,
-            age: age,
-            gender: gender,
-            phone: phone,
-            email: email,
-            preferred_bed_tier: bedTier,
-            preferred_bed_type: bedTier,
-            assigned_bed_id: bedId,
-            ward_name: bedId.startsWith('BED-GWA') ? 'General Ward A' : (bedId.startsWith('BED-GWB') ? 'General Ward B' : (bedId.startsWith('BED-AC') ? 'AC Semi-Private' : (bedId.startsWith('BED-PREM') ? 'Premium Deluxe' : 'ICU & Emergency'))),
-            admitting_department: dept,
-            attending_doctor: doctor,
-            insurance_covered: isInsured,
-            insurance_provider: provider,
-            policy_number: policy
-        };
-
-        const res = await fetch(apiUrl('/api/operations/admissions'), {
-            method: 'POST',
-            headers: getStaffAuthHeaders(),
-            body: JSON.stringify(payload)
-        });
-
-        const data = await safeJson(res);
-        if (!res.ok) {
-            throw new Error(data.detail || 'Failed to create admission');
-        }
-
-        alert(`✅ Inpatient ${patName} successfully admitted to bed ${bedId}!`);
-        closeAdmissionModal();
-        loadSupabaseAdmissions();
-        checkBedQuotaStatus();
-        if (typeof updateReceptionistHeroStats === 'function') {
-            updateReceptionistHeroStats();
-        }
-        if (typeof renderRoomServiceBedMatrix === 'function') {
-            renderRoomServiceBedMatrix('', currentWardFilter);
-        }
-    } catch (err) {
-        alert(`❌ Admission Error: ${err.message}`);
-    }
 }
 
 async function loadSupabaseAdmissions() {
@@ -8863,17 +8681,17 @@ async function loadLabStaffOrders(statusFilter = '') {
 
         // Compute metrics
         const total = orders.length;
-        const pending = orders.filter(o => o.status === 'Pending' || o.status === 'Sample Collected').length;
-        const completed = orders.filter(o => o.status === 'Completed' || o.status === 'Resulted').length;
+        const pending = orders.filter(o => !o.resulted_at).length;
+        const completed = total - pending;
 
         const totalEl = document.getElementById('lab-stat-total');
-        if (totalEl) totalEl.textContent = total > 0 ? total : '645';
+        if (totalEl) totalEl.textContent = total;
 
         const pendingEl = document.getElementById('lab-stat-pending');
         if (pendingEl) pendingEl.textContent = pending;
 
         const compEl = document.getElementById('lab-stat-completed');
-        if (compEl) compEl.textContent = completed > 0 ? completed : '617';
+        if (compEl) compEl.textContent = completed;
 
         if (!orders || orders.length === 0) {
             tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: #64748b; padding: 16px;">No lab orders matching filter.</td></tr>`;
@@ -8886,23 +8704,23 @@ async function loadLabStaffOrders(statusFilter = '') {
                 ? `<span class="badge" style="background: #fee2e2; color: #991b1b; font-weight: 800;">⚡ STAT</span>`
                 : `<span class="badge" style="background: #f1f5f9; color: #475569;">Routine</span>`;
 
-            const isPending = o.status === 'Pending' || o.status === 'Sample Collected';
+            const isPending = !o.resulted_at;
             const statusBadge = isPending
                 ? `<span class="badge" style="background: #fef3c7; color: #92400e; font-weight: 800;">⏳ ${o.status || 'Pending'}</span>`
                 : `<span class="badge" style="background: #dcfce7; color: #166534; font-weight: 800;">✓ Completed</span>`;
 
             const actionBtn = isPending
                 ? `<button type="button" class="btn-primary" style="font-size: 0.72rem; padding: 4px 10px; background: #0284c7;" onclick="openLabResultModal('${o.order_id}', '${(o.test_name || '').replace(/'/g, "\\'")}', '${o.patient_id}')"><span>🧪</span> Enter Result</button>`
-                : `<span style="font-size: 0.76rem; color: #16a34a; font-weight: 700;">Resulted (${o.result_value || 'Done'})</span>`;
+                : `<span style="font-size: 0.76rem; color: #16a34a; font-weight: 700;">${escapeHtml(o.result_value || 'No value recorded')} ${escapeHtml(o.result_unit || '')}</span>`;
 
             return `
                 <tr>
                     <td><strong>${o.order_id}</strong></td>
                     <td>${o.patient_id}</td>
                     <td><strong>${o.test_name || 'Lab Test'}</strong></td>
-                    <td>${o.ordering_department || 'Medicine'}</td>
+                    <td>${escapeHtml(o.department || '—')}</td>
                     <td>${prioBadge}</td>
-                    <td>${o.order_time ? o.order_time.slice(0, 16).replace('T', ' ') : 'Today'}</td>
+                    <td>${escapeHtml(o.ordered_at?.slice(0, 16).replace('T', ' ') || '—')}</td>
                     <td>${statusBadge}</td>
                     <td>${actionBtn}</td>
                 </tr>
@@ -8917,6 +8735,7 @@ function openLabResultModal(orderId, testName, patientId) {
     const modal = document.getElementById('modal-lab-result');
     if (!modal) return;
 
+    modal.querySelector('form')?.reset();
     document.getElementById('lab-res-order-id').value = orderId;
     document.getElementById('lab-res-disp-order-id').textContent = orderId;
     document.getElementById('lab-res-disp-test-name').textContent = testName;
@@ -8943,14 +8762,17 @@ async function handleLabResultSubmit(e) {
             method: 'POST',
             headers: getStaffAuthHeaders(),
             body: JSON.stringify({
-                result_value: value,
+                result_value: value.trim(),
+                result_unit: document.getElementById('lab-res-unit').value.trim(),
                 reference_range: refRange,
                 technician_notes: notes
             })
         });
 
         const data = await safeJson(res);
-        if (!res.ok) throw new Error(data.detail || 'Failed updating lab result');
+        if (!res.ok || data.order?.order_id !== orderId || data.order.result_value !== value.trim()) {
+            throw new Error(data.detail || 'The result could not be verified. Refresh the lab queue.');
+        }
 
         alert(`✅ Test Result for Order ${orderId} successfully saved to Supabase!`);
         closeLabResultModal();
@@ -9334,7 +9156,7 @@ function calculateReceptionistBill() {
         patientName: patName,
         admissionId: document.getElementById('bill-admission-id')?.value || '',
         patientId: document.getElementById('bill-patient-id')?.value || '',
-        billId: `INV-2026-${Date.now().toString().slice(-6)}`,
+        docVisits,
         bedTier, days, bedRate,
         bedCharges, docCharges, nursing, lab, linen, food, housekeeping,
         extras, extrasTotal,
@@ -9368,13 +9190,39 @@ function calculateReceptionistBill() {
     set('disp-bill-net-payable', `₹${netPayable.toLocaleString()}`);
 }
 
-function printInpatientInvoice() {
+async function persistInvoice() {
     calculateReceptionistBill();
-    if (!lastGeneratedBill) return;
-
     const b = lastGeneratedBill;
+    if (!b.admissionId || !b.patientId) throw new Error('Select an admission before billing.');
+    const res = await fetch(apiUrl('/api/operations/billing/calculate'), {
+        method: 'POST', headers: getStaffAuthHeaders(),
+        body: JSON.stringify({
+            admission_id:b.admissionId, patient_id:b.patientId, patient_name:b.patientName,
+            bed_type:b.bedTier, days_stayed:b.days, doctor_visits_count:b.docVisits,
+            doctor_fee_per_visit:1000, medicines_fee:0, extra_charges:b.extras, is_insured:b.isInsured
+        })
+    });
+    const invoice = await safeJson(res);
+    if (!res.ok || !invoice.bill_id || invoice.patient_id !== b.patientId || invoice.admission_id !== b.admissionId)
+        throw new Error(invoice.detail || 'Could not verify the saved invoice.');
+    if (lastGeneratedBill !== b) throw new Error('Billing details changed. Review the current bill.');
+    Object.assign(b, {billId:invoice.bill_id, grossTotal:invoice.gross_total,
+        insuranceDeduct:invoice.insurance_deduction, netPayable:invoice.net_payable});
+    return b;
+}
+
+async function printInpatientInvoice() {
+    let b;
+    try { b = await persistInvoice(); }
+    catch (err) { alert(err.message); return; }
     const modal = document.getElementById('modal-patient-bill');
     if (modal) {
+        document.getElementById('inv-bill-num').textContent = b.billId;
+        document.getElementById('inv-pat-id').textContent = b.patientId;
+        document.getElementById('inv-nursing-cost').textContent = b.nursing.toLocaleString();
+        document.getElementById('inv-lab-cost').textContent = b.lab.toLocaleString();
+        document.getElementById('inv-pharmacy-cost').textContent = '0';
+        document.getElementById('inv-other-cost').textContent = (b.linen+b.food+b.housekeeping+b.extrasTotal).toLocaleString();
         document.getElementById('inv-pat-name').textContent = b.patientName;
         document.getElementById('inv-bed-info').textContent = `${b.bedTier} Tier`;
         document.getElementById('inv-days-stayed').textContent = `${b.days} Days`;
@@ -9475,13 +9323,13 @@ async function markBillAsPaid() {
         return;
     }
 
-    if (!lastGeneratedBill) calculateReceptionistBill();
-    const netPayable = lastGeneratedBill?.netPayable || 0;
-    const billId = lastGeneratedBill?.billId || '';
-
-    if (!await showModalConfirm(`Mark bill as PAID for "${patientName}"?\nNet Payable: ₹${netPayable.toLocaleString()}\n\nThis will:\n• Mark the invoice as PAID\n• Free the bed for new admissions\n• Remove patient from Doctor Dashboard`)) {
-        return;
-    }
+    let invoice;
+    try { invoice = await persistInvoice(); }
+    catch (err) { alert(err.message); return; }
+    const {netPayable, billId} = invoice;
+    if (!await showModalConfirm('Mark invoice ' + billId + ' paid for ' + patientName + '? Amount INR ' +
+        netPayable.toLocaleString() + '. Discharge is a separate action.')) return;
+    if (lastGeneratedBill !== invoice) return alert('Review the changed bill before payment.');
 
     try {
         const btn = document.getElementById('btn-mark-paid');

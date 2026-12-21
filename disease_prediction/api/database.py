@@ -1,6 +1,7 @@
 import os 
 import sys
-import sqlite3 
+import sqlite3
+from disease_prediction.api.postgres import ClinicalConnection, test_sqlite
 import json 
 import hashlib 
 import secrets 
@@ -95,11 +96,21 @@ def ensure_db_initialized() -> None:
 
 
 def get_db_connection():
+    if not test_sqlite():
+        return ClinicalConnection()
     ensure_db_initialized()
     return _raw_db_connect(DB_PATH)
 
 
 def init_db ():
+    if not test_sqlite():
+        conn = get_db_connection()
+        try:
+            if conn.execute("SELECT count(*) FROM migration_manifest WHERE source_table IN ('sqlite.patients', 'public.staff_users')").fetchone()[0] != 2:
+                raise RuntimeError("Supabase migration is incomplete")
+        finally:
+            conn.close()
+        return
     abs_path = os.path.abspath(DB_PATH)
     conn = _raw_db_connect(abs_path)
     cursor = conn.cursor ()
@@ -799,23 +810,9 @@ def authenticate_user (username :str ,password_plain :str )->Optional [Dict [str
     return None 
 
 def normalize_patient_id(pid: str) -> List[str]:
-    """Generates possible alias variants for a patient ID (e.g. MCH-0001001, PAT-1001, 1001)."""
-    if not pid:
-        return []
-    pid_str = str(pid).strip()
-    # Reject malformed strings with SQL injection, punctuation, spaces, or quotes from alias expansion
-    if not re.match(r'^[A-Za-z0-9\-_]+$', pid_str):
-        return [pid_str]
-    variants = [pid_str]
-    # Extract digits
-    digits = ''.join(c for c in pid_str if c.isdigit())
-    if digits:
-        num = int(digits)
-        variants.append(f"MCH-{num:07d}")
-        variants.append(f"PAT-{num}")
-        variants.append(f"P{num}")
-        variants.append(str(num))
-    return list(dict.fromkeys(variants))
+    # Numeric aliases can accidentally join two distinct patients.
+    return [str(pid or "").strip()]
+
 
 def authenticate_patient (patient_id :str ,access_pin :str )->Optional [Dict [str ,Any ]]:
     conn =get_db_connection ()
@@ -835,120 +832,12 @@ def authenticate_patient (patient_id :str ,access_pin :str )->Optional [Dict [st
             return p_dict
 
     conn.close()
-
-    try:
-        from disease_prediction.hospital_operations.supabase_client import SupabaseHospitalClient
-        if not SupabaseHospitalClient.is_configured():
-            return None
-        sb_conn = SupabaseHospitalClient.get_connection()
-        cur = sb_conn.cursor()
-        cur.execute("SELECT * FROM patient_admissions WHERE patient_id = %s LIMIT 1", (patient_id,))
-        sb_pat = cur.fetchone()
-
-        if sb_pat:
-            col_names = [d[0] for d in cur.description]
-            pat_dict = dict(zip(col_names, sb_pat))
-            sb_conn.close()
-
-            stored_sb_pin = pat_dict.get("access_pin_hash") or pat_dict.get("access_pin")
-            is_valid_pin = False
-            if stored_sb_pin and "$" in str(stored_sb_pin):
-                is_valid_pin = verify_secret(clean_pin, str(stored_sb_pin))
-            elif stored_sb_pin:
-                is_valid_pin = secrets.compare_digest(clean_pin.upper(), str(stored_sb_pin).strip().upper())
-
-            if not is_valid_pin:
-                conn2 = get_db_connection()
-                try:
-                    c2 = conn2.cursor()
-                    c2.execute(
-                        "SELECT access_pin_hash, access_pin FROM patient_appointments WHERE patient_id = ? ORDER BY id DESC LIMIT 1",
-                        (patient_id,),
-                    )
-                    apt_row = c2.fetchone()
-                    if apt_row:
-                        h_val = apt_row["access_pin_hash"] if "access_pin_hash" in apt_row.keys() else ""
-                        if h_val and verify_secret(clean_pin, h_val):
-                            is_valid_pin = True
-                        elif apt_row["access_pin"] and apt_row["access_pin"] != "[HASHED]":
-                            is_valid_pin = secrets.compare_digest(clean_pin.upper(), apt_row["access_pin"].strip().upper())
-                finally:
-                    conn2.close()
-
-            if is_valid_pin:
-                conn3 = get_db_connection()
-                c3 = conn3.cursor()
-                now_iso = datetime.now().isoformat()
-                pat_name = pat_dict.get("full_name") or pat_dict.get("name", "Patient")
-                pat_age =int (pat_dict .get ('age')or 30 )
-                pat_gender =pat_dict .get ('gender')or 'Male'
-                pat_contact =pat_dict .get ('phone')or ''
-                pat_email =pat_dict .get ('email')or ''
-                c3 .execute ("""
-                INSERT OR REPLACE INTO patients (patient_id, name, age, gender, contact, email, access_pin_hash, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,(
-                patient_id ,
-                pat_name ,
-                pat_age ,
-                pat_gender ,
-                pat_contact ,
-                pat_email ,
-                hash_secret (clean_pin ),
-                now_iso 
-                ))
-                conn3 .commit ()
-                conn3 .close ()
-
-                return {
-                'patient_id':patient_id ,
-                'name':pat_name ,
-                'age':pat_age ,
-                'gender':pat_gender ,
-                'contact':pat_contact ,
-                'email':pat_email 
-                }
-        else :
-            sb_conn .close ()
-    except Exception as e :
-        logger .warning (f"Patient login Supabase fallback error: {e }")
-
-    return None 
-
-
-
+    return None
 
 
 def generate_next_patient_id(conn=None) -> Tuple[str, str]:
-    """Generates a guaranteed non-colliding patient ID (MCH-0005xxx) and default PIN."""
-    close_conn = False
-    if conn is None:
-        conn = get_db_connection()
-        close_conn = True
-    cursor = conn.cursor()
-    cursor.execute("SELECT patient_id FROM patients")
-    existing_pids = [r['patient_id'] for r in cursor.fetchall()]
-    max_num = 5000  # Starts above all Supabase demo records (1001-1350)
-    for pid in existing_pids:
-        digits = ''.join(c for c in str(pid) if c.isdigit())
-        if digits:
-            max_num = max(max_num, int(digits))
-    
-    try:
-        cursor.execute("SELECT patient_id FROM patient_appointments")
-        for r in cursor.fetchall():
-            digits = ''.join(c for c in str(r['patient_id']) if c.isdigit())
-            if digits:
-                max_num = max(max_num, int(digits))
-    except Exception:
-        pass
+    return "MCH-" + secrets.token_hex(12).upper(), f"PIN-{secrets.randbelow(900000) + 100000}"
 
-    new_pat_num = max_num + 1
-    patient_id = f"MCH-{new_pat_num:07d}"
-    pin = f"PIN-{new_pat_num}"
-    if close_conn:
-        conn.close()
-    return patient_id, pin
 
 def get_all_patients ()->List [Dict [str ,Any ]]:
     conn =get_db_connection ()
@@ -981,60 +870,58 @@ def get_patient_by_id (patient_id :str )->Optional [Dict [str ,Any ]]:
     conn .close ()
     return dict (row )if row else None 
 
-def create_patient (data :Dict [str ,Any ])->Dict [str ,Any ]:
-    conn =get_db_connection ()
-    cursor =conn .cursor ()
-    now =datetime .now ().isoformat ()
+def _register_directory_entry(cursor, patient_id, pat_name, pat_age, pat_gender, pat_phone, pat_email, data):
+    if not test_sqlite():
+        cursor.execute("SELECT full_name FROM patient_admissions WHERE patient_id = ?", (patient_id,))
+        records = cursor.fetchall()
+        if any(row[0].strip().casefold() != pat_name.strip().casefold() for row in records):
+            raise ValueError("Patient identity requires review")
+        if not records:
+            cursor.execute("""
+                INSERT INTO patient_admissions (
+                    admission_id, patient_id, full_name, age, gender, phone, email, address,
+                    has_insurance, insurance_provider, policy_number, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ? = 1, ?, ?, 'Registered')
+            """, ("REG-" + secrets.token_hex(12).upper(), patient_id, pat_name,
+                  pat_age, pat_gender, pat_phone, pat_email, data.get("address"),
+                  bool(data.get("insurance_covered") or data.get("has_insurance")),
+                  data.get("insurance_provider"), data.get("policy_number")))
 
-    patient_id =data .get ('patient_id')
-    if not patient_id :
-        patient_id, default_pin = generate_next_patient_id(conn)
-    else:
-        digits = ''.join(c for c in str(patient_id) if c.isdigit())
-        pin_suffix = str(int(digits)) if digits else patient_id
-        default_pin = f"PIN-{pin_suffix}"
 
-    raw_pin =data .get ('access_pin') or data .get ('pin') or default_pin
-    pin_hash =hash_secret (raw_pin )
 
-    candidate_ids = normalize_patient_id(patient_id)
-    placeholders = ','.join(['?'] * len(candidate_ids))
-    cursor .execute (f"SELECT patient_id FROM patients WHERE patient_id IN ({placeholders}) LIMIT 1", candidate_ids)
-    existing_row = cursor.fetchone()
-    if existing_row:
-        canonical_pid = existing_row['patient_id']
-        cursor .execute (
-        "UPDATE patients SET name = ?, age = ?, gender = ?, contact = ?, email = ? WHERE patient_id = ?",
-        (data ['name'],int (data .get ('age',30 )),data .get ('gender','Other'),data .get ('contact',''),data .get ('email',''), canonical_pid )
-        )
-        patient_id = canonical_pid
-    else :
-        cursor .execute (
-        "INSERT INTO patients (patient_id, name, age, gender, contact, email, access_pin_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (patient_id ,data ['name'],int (data .get ('age',30 )),data .get ('gender','Other'),data .get ('contact',''),data .get ('email',''),pin_hash ,now )
-        )
-    conn .commit ()
-    conn .close ()
+def create_patient(data: Dict[str, Any]) -> Dict[str, Any]:
+    conn = get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cursor = conn.cursor()
+        generated_id, default_pin = generate_next_patient_id(conn)
+        patient_id = data.get("patient_id") or generated_id
+        raw_pin = data.get("access_pin") or data.get("pin") or default_pin
+        cursor.execute("SELECT patient_id FROM patients WHERE patient_id = ?", (patient_id,))
+        if cursor.fetchone():
+            raise ValueError("Patient ID is already registered")
+        if data.get("patient_id") and not test_sqlite():
+            cursor.execute("SELECT 1 FROM patient_registry WHERE patient_id = ?", (patient_id,))
+            if cursor.fetchone():
+                raise ValueError("Patient ID is reserved. Verify the existing record first.")
+        age, gender = int(data.get("age", 30)), data.get("gender", "Other")
+        contact, email = data.get("contact", ""), data.get("email", "")
+        cursor.execute("""
+            INSERT INTO patients (patient_id, name, age, gender, contact, email, access_pin_hash, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (patient_id, data["name"], age, gender, contact, email, hash_secret(raw_pin), datetime.now().isoformat()))
+        _register_directory_entry(cursor, patient_id, data["name"], age, gender, contact, email, data)
+        cursor.execute("SELECT id, patient_id, name, age, gender, contact, email, created_at FROM patients WHERE patient_id = ?", (patient_id,))
+        result = dict(cursor.fetchone())
+        conn.commit()
+        result["generated_pin"] = raw_pin
+        return result
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
-    result =get_patient_by_id (patient_id )
-    if result :
-        result ['generated_pin']=raw_pin 
-
-    try :
-        from disease_prediction .hospital_operations .supabase_client import SupabaseHospitalClient 
-        SupabaseHospitalClient .register_patient ({
-        "patient_id":patient_id ,
-        "full_name":data .get ('name','Unknown'),
-        "name":data .get ('name','Unknown'),
-        "age":int (data .get ('age',30 )),
-        "gender":data .get ('gender','Other'),
-        "phone":data .get ('contact',''),
-        "email":data .get ('email','')
-        })
-    except Exception as sync_err :
-        print (f"[SUPABASE-PATIENT-SYNC-WARN] {sync_err }")
-
-    return result or {'patient_id':patient_id ,'name':data .get ('name',''),'generated_pin':raw_pin}
 
 def ensure_patient_exists (patient_id :str ,name :str ,age :int ,gender :str ,contact :str ="",email :str ="",access_pin :Optional [str ]=None )->Dict [str ,Any ]:
     """Retrieves an existing patient by ID or inserts a new persistent record if not present."""
@@ -1049,7 +936,7 @@ def ensure_patient_exists (patient_id :str ,name :str ,age :int ,gender :str ,co
     'gender':gender or 'Other',
     'contact':contact ,
     'email':email ,
-    'access_pin':access_pin or (f"PIN-{patient_id .split ('-')[-1 ]}"if '-'in str (patient_id )else "PIN-1000")
+    'access_pin':access_pin
     })
 
 def get_public_patients ()->List [Dict [str ,Any ]]:
@@ -1317,6 +1204,8 @@ def delete_all_reports ()->int :
     return count 
 
 def reset_to_clean_seed ():
+    if not test_sqlite():
+        raise RuntimeError("Demo reset is disabled on Supabase")
     """Resets database to the 4 canonical demo patients and 4 canonical reports."""
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -1470,6 +1359,8 @@ import random
 from datetime import datetime ,timedelta 
 
 def _ensure_shared_sessions_table (cursor ):
+    if not test_sqlite():
+        return
     cursor .execute ("""
     CREATE TABLE IF NOT EXISTS shared_sessions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1682,6 +1573,8 @@ def get_patient_timeline (
 
 
 def _ensure_issues_and_reminders_tables (cursor ):
+    if not test_sqlite():
+        return
     """Self-healing migration guaranteeing tables exist even if DB was initialized prior."""
     cursor .execute ("""
     CREATE TABLE IF NOT EXISTS patient_reported_issues (
@@ -1896,6 +1789,8 @@ def acknowledge_care_reminder (reminder_id :str )->Optional [Dict [str ,Any ]]:
 
 
 def backup_database (destination_dir :Optional [str ]=None )->str :
+    if not test_sqlite():
+        raise RuntimeError("Use a PostgreSQL backup for Supabase")
     if not destination_dir :
         destination_dir =BACKUP_DIR 
     os .makedirs (destination_dir ,exist_ok =True )
@@ -1923,7 +1818,7 @@ def register_patient_appointment (data :Dict [str ,Any ])->Dict [str ,Any ]:
     try:
         cursor = conn.cursor()
         timestamp_suffix = datetime.now().strftime("%y%m%d%H%M")
-        rand_suffix = secrets.token_hex(2).upper()
+        rand_suffix = secrets.token_hex(10).upper()
         appointment_id = f"APT-{timestamp_suffix}-{rand_suffix}"
 
         supplied_pid = data.get("patient_id")
@@ -1949,6 +1844,8 @@ def register_patient_appointment (data :Dict [str ,Any ])->Dict [str ,Any ]:
         pin_hashed = hash_secret(raw_pin)
 
         if not existing_pat:
+            if supplied_pid and not test_sqlite():
+                raise ValueError("Use an existing clinical ID or omit it for a new registration")
             cursor.execute("""
             INSERT INTO patients (patient_id, name, age, gender, contact, email, access_pin_hash, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -1962,7 +1859,10 @@ def register_patient_appointment (data :Dict [str ,Any ])->Dict [str ,Any ]:
                 pin_hashed,
                 now_iso,
             ))
-        # Security: Never overwrite an existing patient's credentials/PIN during appointment booking.
+        elif existing_pat["name"].strip().casefold() != pat_name.strip().casefold():
+            raise ValueError("Patient identity requires review")
+
+        _register_directory_entry(cursor, patient_id, pat_name, pat_age, pat_gender, pat_phone, pat_email, data)
 
         dept_val = data.get("department") or "General Medicine"
         room_num, token_prefix, default_doc = resolve_opd_room(dept_val, data.get("room_number"))
@@ -2069,10 +1969,13 @@ def create_clinical_case(
     # Ensure patient exists to satisfy foreign key constraint
     cursor.execute("SELECT id FROM patients WHERE patient_id = ?", (patient_id,))
     if not cursor.fetchone():
-        prov_pin_hash = hash_secret("1234")
+        if not test_sqlite():
+            conn.close()
+            raise ValueError("Register the patient before opening a case")
+        prov_pin_hash = hash_secret(secrets.token_urlsafe(32))
         cursor.execute("""
-        INSERT OR IGNORE INTO patients (patient_id, name, age, gender, contact, access_pin_hash, created_at)
-        VALUES (?, ?, 0, 'Not provided', 'Not provided', ?, ?)
+        INSERT INTO patients (patient_id, name, age, gender, contact, access_pin_hash, created_at)
+        VALUES (?, ?, 0, 'Not provided', 'Not provided', ?, ?) ON CONFLICT DO NOTHING
         """, (patient_id, f"Patient {patient_id}", prov_pin_hash, now_iso))
 
     cursor.execute("""
@@ -2430,11 +2333,11 @@ def create_sms_outbox_entry(
         patient_id, phone_number, message, message_type, reminder_id,
         status, priority, scheduled_at, attempt_count,
         created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, 0, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, 0, ?, ?) RETURNING id
     """, (patient_id, phone_number, message, message_type, reminder_id,
           priority, scheduled_at, now_iso, now_iso))
 
-    sms_id = cursor.lastrowid
+    sms_id = cursor.fetchone()[0]
     conn.commit()
     conn.close()
     print(f"[SMS-QUEUE] Queued SMS id={sms_id} to ***{phone_number[-4:]} type={message_type}")
@@ -2453,9 +2356,9 @@ def get_sms_queue(limit: int = 10) -> List[Dict[str, Any]]:
     cursor.execute("""
     UPDATE sms_outbox SET status = 'queued', gateway_device_id = NULL, updated_at = ?
     WHERE status = 'processing'
-    AND last_attempt_at < datetime('now', '-5 minutes')
+    AND last_attempt_at < ?
     AND attempt_count < 3
-    """, (now_iso,))
+    """, (now_iso, (datetime.now() - timedelta(minutes=5)).isoformat()))
 
     # Mark permanently failed (3+ attempts)
     cursor.execute("""

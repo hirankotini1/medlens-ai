@@ -591,14 +591,6 @@ def register_appointment (req :AppointmentRegisterRequest ):
 
         result =db .register_patient_appointment (data )
 
-        try :
-            from disease_prediction .hospital_operations .supabase_client import SupabaseHospitalClient 
-            supa_data =dict (data )
-            supa_data ["patient_id"]=result ["patient_id"]
-            SupabaseHospitalClient .register_patient (supa_data )
-        except Exception as se :
-            logger .warning (f"Supabase sync warning during appointment register: {se }")
-
         return {
         "status":"success",
         "message":"Outpatient registration completed and appointment confirmed.",
@@ -2463,6 +2455,9 @@ async def whatsapp_webhook (request :Request ):
     and returns TwiML XML response while also ensuring reliable delivery.
     Twilio WhatsApp webhook endpoint with signature verification and PII log redaction.
     """
+    from disease_prediction.api.postgres import staging
+    if staging():
+        raise HTTPException(status_code=503, detail="WhatsApp disabled in staging")
     try :
         form_data =await request .form ()
         params :Dict [str ,str ]=dict (form_data )
@@ -2485,9 +2480,6 @@ async def whatsapp_webhook (request :Request ):
     body =params .get ("Body","").strip ()
     masked_sender = sec.mask_phone(from_number)
 
-    print ("="*60 )
-    print (f"[WHATSAPP-INCOMING] From: '{from_number }' | Body: '{body }'")
-    print ("="*60 )
     logger.info(f"[WHATSAPP-INCOMING] From={masked_sender} msg_len={len(body)}")
 
     if not from_number :
@@ -2503,20 +2495,15 @@ async def whatsapp_webhook (request :Request ):
 
     try :
         reply_text =_whatsapp_bot .handle_message (from_number ,body )
-    except Exception as e :
-        print (f"[WHATSAPP-HANDLER-ERROR] {e }")
     except Exception :
         logger.warning("[WHATSAPP-HANDLER-ERROR] Chatbot processing failed")
         reply_text ="Welcome to Avenqra AI Health Assistant!\nType 'hi' or 'menu' to see options."
 
-    print (f"[WHATSAPP-REPLY] Generated reply for {from_number } ({len (reply_text )} chars)")
     logger.info(f"[WHATSAPP-REPLY] Generated reply for {masked_sender} ({len(reply_text)} chars)")
 
 
     try :
         _whatsapp_bot .send_whatsapp_message_direct (from_number ,reply_text )
-    except Exception as ex :
-        print (f"[WHATSAPP-DIRECT-DISPATCH-EX] {ex }")
     except Exception :
         logger.warning(f"[WHATSAPP-DISPATCH-WARN] Direct dispatch skipped for {masked_sender}")
 

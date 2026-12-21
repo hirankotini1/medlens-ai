@@ -5483,7 +5483,11 @@
                             </select>
                         </div>
                         <div class="form-group">
-                            <label style="font-size: 0.8rem; font-weight: 700; color: #334155;">Phone Number *</label>
+                            <label for="adm-email">Email (optional)</label>
+                            <input type="email" id="adm-email" class="search-input" autocomplete="off">
+                        </div>
+                        <div class="form-group">
+                            <label for="adm-phone">Phone Number *</label>
                             <input type="tel" id="adm-phone" class="search-input" placeholder="e.g. +91 9876543210"
                                 required>
                         </div>
@@ -6035,6 +6039,7 @@
                                     <td style="padding: 6px 10px; text-align: right; border-bottom: 1px solid #f1f5f9;"
                                         id="inv-pharmacy-cost">₹1,800</td>
                                 </tr>
+                                <tr><td>Amenities and extras</td><td id="inv-other-cost" style="text-align:right"></td></tr>
                                 <tr style="font-weight: 800; border-top: 1.5px solid #0f172a;">
                                     <td style="padding: 6px 10px;">Gross Total (incl. 5% GST):</td>
                                     <td style="padding: 6px 10px; text-align: right;" id="inv-gross-total">₹18,060</td>
@@ -6158,6 +6163,10 @@
                             placeholder="e.g. 13.5 g/dL or Reactive / Non-Reactive" required>
                     </div>
 
+                    <div class="form-group">
+                        <label for="lab-res-unit">Result unit</label>
+                        <input type="text" id="lab-res-unit" class="search-input" placeholder="Unit">
+                    </div>
                     <div class="form-group">
                         <label style="font-size: 0.8rem; font-weight: 700; color: #334155;">Reference Range / Normal
                             Bounds</label>
@@ -6319,7 +6328,7 @@
     </div>
 
     <script src="config.js?v=20261209_v14"></script>
-    <script src="app.js?v=20261221_4"></script>
+    <script src="app.js?v=20261221_7"></script>
     <script src="case_taking.js?v=20260920_v1"></script>
 </body>
 

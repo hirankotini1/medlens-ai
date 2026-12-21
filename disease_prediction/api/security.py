@@ -245,7 +245,7 @@ def _persist_revoked_jti(jti: str, exp: int) -> None:
         try:
             cur = conn.cursor()
             cur.execute(
-                "INSERT OR IGNORE INTO revoked_tokens (jti, expires_at, revoked_at) VALUES (?, ?, ?)",
+                "INSERT INTO revoked_tokens (jti, expires_at, revoked_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
                 (jti, int(exp), time.strftime("%Y-%m-%dT%H:%M:%S")),
             )
             conn.commit()

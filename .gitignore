@@ -39,4 +39,6 @@ local.properties
 scratch/
 *.env
 .vscode/
-
+*.db-shm
+*.db-wal
+*.db-journal
