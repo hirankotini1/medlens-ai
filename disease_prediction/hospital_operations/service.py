@@ -3,7 +3,8 @@ Hospital Operations Service — Master Orchestrator
 """
 import os 
 import json 
-import sqlite3 
+from disease_prediction.api.postgres import ClinicalConnection, test_sqlite
+import sqlite3
 from typing import Dict ,Any ,List ,Optional 
 from datetime import datetime 
 
@@ -51,12 +52,13 @@ class HospitalOperationsService :
         self ._cached_lab :Optional [List [NormalizedLabRecord ]]=None 
         self ._cached_bed :Optional [List [NormalizedBedRecord ]]=None 
 
-        self ._init_history_table ()
+        if test_sqlite():
+            self._init_history_table()
 
     def _init_history_table (self ):
         """Creates operations run history table in SQLite if not exists."""
         try :
-            conn =sqlite3 .connect (self .db_path )
+            conn = sqlite3.connect(self.db_path) if test_sqlite() else ClinicalConnection()
             cursor =conn .cursor ()
             cursor .execute ("""
             CREATE TABLE IF NOT EXISTS operations_runs (
@@ -155,7 +157,7 @@ class HospitalOperationsService :
     def _record_run_history (self ,overview :UnifiedOperationsOverview ):
         """Persists run metrics to the SQLite audit ledger."""
         try :
-            conn =sqlite3 .connect (self .db_path )
+            conn = sqlite3.connect(self.db_path) if test_sqlite() else ClinicalConnection()
             cursor =conn .cursor ()
             run_id =f"RUN-{datetime .now ().strftime ('%Y%m%d-%H%M%S')}"
             overview_json_str =overview .model_dump_json ()if hasattr (overview ,'model_dump_json')else overview .json ()
@@ -241,8 +243,9 @@ class HospitalOperationsService :
 
     def get_operations_history (self ,limit :int =20 )->List [Dict [str ,Any ]]:
         try :
-            conn =sqlite3 .connect (self .db_path )
-            conn .row_factory =sqlite3 .Row 
+            conn = sqlite3.connect(self.db_path) if test_sqlite() else ClinicalConnection()
+            if test_sqlite():
+                conn.row_factory = sqlite3.Row
             cursor =conn .cursor ()
             cursor .execute ("""
             SELECT run_id, timestamp, total_records_processed, active_inpatients,

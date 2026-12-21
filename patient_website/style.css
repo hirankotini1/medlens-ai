@@ -17110,3 +17110,327 @@ body.portal-patient .ml-hero-buttons {
 #patient-reminders-card {scroll-margin-top:90px}
 #patient-reminders-card :is(.card-header,.reminder-filter-tabs) {flex-wrap:wrap;gap:6px}
 #patient-reminders-card .reminder-tab-btn {min-height:44px}
+
+/* Mobile service finder and appointment passes */
+.service-launch, #service-finder button, #upcoming-visits button {
+    font:inherit; cursor:pointer; min-height:44px; border:1px solid #c6dceb;
+    background:#fff; color:#10446c; border-radius:14px;
+}
+.service-launch {
+    display:flex; align-items:center; gap:10px; padding:12px 16px; width:100%; margin:0 auto 12px;
+    text-align:left; font-size:15px; font-weight:700; box-shadow:0 3px 10px #14415e09;
+}
+.service-launch .material-symbols-outlined {color:#0071b8}
+.service-examples {margin-left:auto; font-size:13px; color:#516e83; font-weight:500}
+#service-finder {
+    margin:auto; padding:20px; width:min(94vw,540px); max-height:84dvh; border:0;
+    box-sizing:border-box; border-radius:22px; background:#f5faff; color:#103452;
+}
+#service-finder[open] {display:flex; flex-direction:column; gap:12px}
+#service-finder::backdrop {background:#06233b99}
+#service-finder form {display:flex; align-items:center; justify-content:space-between; gap:10px}
+#service-finder h2 {margin:0; color:inherit; font-size:1.25rem}
+#service-finder input {
+    box-sizing:border-box; width:100%; padding:14px; border:1px solid #9dbbd1;
+    border-radius:13px; font:inherit; font-size:16px; color:inherit; background:white;
+}
+#service-finder output {color:#426077; font-size:14px}
+#service-finder .service-results {overflow:auto; overscroll-behavior:contain; min-height:0; padding:3px}
+#service-finder button {padding:10px 12px}
+#service-finder .service-results button {
+    display:flex; gap:14px; align-items:center; width:100%; margin-bottom:7px; text-align:left;
+}
+#service-finder small {display:block; font-weight:400; font-size:13px; margin-top:3px; color:#4e6a80}
+#service-finder .material-symbols-outlined {color:#0076ad; flex:none}
+.service-launch:hover, #service-finder button:hover, #upcoming-visits button:hover {background:#e5f5ff}
+#upcoming-visits {border-top:1px solid #dbeaf6; margin-top:14px; color:#143451; overflow-wrap:anywhere}
+#upcoming-visits summary {padding:14px 0; cursor:pointer; font-weight:700; font-size:.93rem; color:#0063a5}
+#upcoming-visits article {margin:6px 0; background:#f3f9ff; border-radius:14px; padding:12px; font-size:.9rem}
+#upcoming-visits p {font-size:.86rem; line-height:1.55; margin:5px 0; color:#365672}
+#upcoming-visits button {font-size:13px; padding:8px 10px; margin:4px 4px 0 0; font-weight:650}
+#oq-mine[data-stale="true"] {color:#855205; background:#fff6de; border-color:#fad993}
+#oq-mine[data-turn="true"] {background:#075e59; color:white}
+#oq-mine {font-weight:700; line-height:1.5}
+#slip-apt-id,#slip-patient-id,#p-dash-apt-meta {overflow-wrap:anywhere}
+@media(max-width:900px) {
+    body.portal-hospital #view-home .mobile-quick-rail {
+        display:grid!important; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px!important;
+    }
+    body.portal-hospital #view-home .mobile-rail-chip {
+        min-width:0; flex-direction:column; justify-content:center; white-space:normal!important;
+        padding:9px 3px!important; border-radius:14px; font-size:13px!important; line-height:1.25;
+    }
+    #staff-demo-accounts-container > div:last-child {grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr))!important}
+    #staff-demo-accounts-container button {min-height:48px; flex-wrap:wrap; white-space:normal}
+    #modal-appointment-success .apt-sync-row {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr)); gap:8px}
+    #modal-appointment-success .btn-sync-cal {min-height:48px; white-space:normal; min-width:0; width:100%}
+    div:has(> #p-dash-apt-status) {flex-wrap:wrap; gap:8px}
+    #p-dash-apt-btn {min-height:44px}
+}
+@media(max-width:375px) {.service-examples {display:none}}
+@media(prefers-reduced-motion:reduce) {
+    html {scroll-behavior:auto!important}
+    *,*::before,*::after {animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important}
+}
+
+.staff-password-field {display:flex; align-items:center; gap:6px}
+.staff-password-field input {min-width:0; flex:1; padding:12px; min-height:46px}
+.staff-password-field button {
+    flex:none; min-width:60px; min-height:46px; border:1px solid #bdd5e9;
+    background:#f3f9ff; color:#075985; font-weight:700; border-radius:10px; cursor:pointer;
+}
+
+/* The same controls and card layout are used on mobile and staff screens. */
+.care-panel {
+    box-sizing:border-box; color:#103650; background:#f5faff; padding:clamp(14px,3vw,24px);
+    border:1px solid #cfe2f0; border-radius:20px; text-align:left; line-height:1.5; overflow-wrap:anywhere;
+}
+section.care-panel {margin:18px 0; scroll-margin-top:90px}
+dialog.care-panel {width:min(94vw,680px); max-height:88dvh; margin:auto; overscroll-behavior:contain}
+dialog.care-panel::backdrop {background:#08253bb3}
+.care-panel :is(h2,h3,h4,p) {margin:0; color:inherit; letter-spacing:normal}
+.care-panel :is(h3,h2) {font-size:1.25rem}
+.care-panel small {font-weight:750; color:#41637a; font-size:.78rem}
+.care-panel small[data-live=true] {color:#007060}
+.care-panel output,.care-panel p,.slot-note {display:block; color:#47627b; font-size:.89rem; margin:9px 0}
+.care-panel fieldset {border:none; padding:0; margin:14px 0}
+.care-panel fieldset[hidden] {display:none}
+.care-panel label {display:block; font-weight:650; margin-bottom:10px}
+.care-panel :is(input,select,button),.daily-launch {
+    border:1px solid #c5dceb; border-radius:12px; color:#154366; background:white;
+    box-sizing:border-box; font:inherit; padding:10px 12px; min-height:44px; max-width:100%; min-width:0;
+}
+.care-panel :is(input,select) {width:100%; font-size:16px}
+.care-panel button,.daily-launch {font-weight:700; cursor:pointer; font-size:.88rem; white-space:normal}
+.care-panel button:hover {background:#e1f2fb}
+.care-panel button:disabled {opacity:.55; cursor:default}
+.care-panel button.primary,.daily-launch {background:#04669a; color:white; border-color:#04669a}
+.care-panel button.danger {color:#971b35; background:#fff3f4; border-color:#eab9c3}
+.care-panel button[aria-pressed=true] {background:#d4f6ec; color:#056054}
+.care-panel :focus-visible,.daily-launch:focus-visible {outline:3px solid #1c8ac8; outline-offset:2px}
+.daily-launch {margin:8px 0 16px}
+.care-heading,.visit-cards article>div,.comparison-summary {display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.care-heading>:first-child,.comparison-summary strong {margin-right:auto}
+.care-filters,.visit-cards {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:10px; margin-top:14px}
+.care-filters {grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.visit-cards article {padding:15px; border-radius:15px; border:1px solid #d7e7f3; background:white; min-width:0}
+.visit-cards h4 {font-size:1rem; margin-top:4px}
+#visit-centre .visit-cards,.report-library .visit-cards {max-height:62dvh; overflow-y:auto; padding:3px}
+#patient-reports-list-container:has(.report-library) {overflow:visible; white-space:normal; scroll-margin-top:90px}
+#day-planner .visit-cards,#record-comparison .visit-cards {max-height:50dvh; overflow:auto; padding:3px}
+@media(max-width:560px){
+    dialog.care-panel {width:100%; max-height:96dvh; margin:auto 0 0; border-radius:22px 22px 0 0; padding-bottom:max(18px,env(safe-area-inset-bottom))}
+    .visit-cards article>div button {flex:1 1 auto}
+    .care-heading h3 {font-size:1.12rem}
+    .care-panel .care-filters {gap:7px}
+    .care-panel .care-heading>div {flex-basis:100%}
+    #day-planner .care-heading>div,#record-comparison .care-heading>div {flex-basis:auto}
+}
+
+/* Portal start screens */
+.av-icon {width:23px;height:23px;display:inline-block;flex:none;vertical-align:middle}
+body:has(#view-home.active) {background:#f3f7fa!important}
+body:has(#view-home.active) :is(#medlens-floating-help,footer,#avenqra-scroll-progress) {display:none!important}
+body:has(#view-home.active) main {padding:0!important;max-width:none!important;width:100%!important}
+body #view-home.active {padding:0!important;margin:0!important;animation:none!important}
+.av-home {
+    --ink:#102f45;--blue:#066c74;--line:#dfe9ee;
+    font-family:Inter,system-ui,sans-serif; color:var(--ink); font-size:15px;
+    max-width:1090px; margin:auto; padding:26px 22px 38px;
+}
+.av-home *, .av-home {box-sizing:border-box}
+.av-home :is(button,a) {font:inherit;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;background:none;border:none;min-height:44px;padding:0;letter-spacing:normal;text-decoration:none;text-transform:none;transition:background .16s}
+.av-home :is(button,a):active {transform:scale(.98)}
+.av-home :focus-visible {outline:3px solid #007d96;outline-offset:2px}
+.av-home :is(h1,h2,p) {margin:0;color:inherit;text-align:left;line-height:1.23;text-transform:none;letter-spacing:-.03em}
+.av-home h1 {font-size:clamp(23px,5.8vw,32px);font-weight:760;letter-spacing:-.045em}
+.av-home h2 {font-size:18px;font-weight:730}
+.av-home p,.av-home small {font-size:13px;font-weight:450;color:#50677a;line-height:1.45;letter-spacing:0}
+.av-welcome,.av-row,.av-foot,.av-urgent {display:flex;align-items:center;gap:12px}
+.av-welcome {justify-content:space-between;margin-bottom:18px}
+.av-eyebrow {display:block;color:var(--blue);font-size:11px;font-weight:780;letter-spacing:.12em;margin-bottom:5px}
+.av-home .av-search {border-radius:50%;border:1px solid var(--line);background:white;color:var(--ink);width:46px;height:46px;margin:0;flex:none;box-shadow:0 3px 6px #20344a05}
+.av-grid {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.av-hero {position:relative;overflow:hidden;border-radius:24px;isolation:isolate;background:linear-gradient(115deg,#d7f5ef,#bde9ed);min-height:205px;display:flex;align-items:center}
+.av-clinic {position:absolute;bottom:0;right:-2%;width:59%;max-height:100%;z-index:-1}
+.av-copy {padding:22px;width:54%}
+.av-copy h2 {font-size:clamp(26px,6vw,36px);line-height:1.06;font-weight:780;letter-spacing:-.05em;color:#083746}
+.av-copy p {margin:9px 0 15px;max-width:155px;color:#285560;font-size:14px}
+.av-home .av-solid,.av-token-form button {background:#056c72;color:white;padding:0 16px;font-size:14px;font-weight:700;border-radius:13px;white-space:nowrap;box-shadow:0 4px 9px #0a645121}
+.av-solid .av-icon,.av-token-form .av-icon {width:18px;height:18px}
+.av-home .av-solid:hover,.av-token-form button:hover {background:#005157}
+.av-tools {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:4px 0;gap:3px}
+.av-tools button {flex-direction:column;font-size:13px;font-weight:640;line-height:1.25;min-width:0;gap:9px}
+.av-tools button span,.av-tile {width:54px;height:54px;display:grid;place-items:center;color:#00746f;background:#d4f2e9;border-radius:18px;flex:none}
+.av-tools .av-icon {width:27px;height:27px}
+.av-tools button:nth-child(2) span {color:#ae475d;background:#ffe3e6}
+.av-tools button:nth-child(3) span {color:#5e4bae;background:#e8e5fc}
+.av-tools button:nth-child(4) span {color:#196399;background:#deedfc}
+.av-tools button:hover span {outline:2px solid currentColor}
+.av-live,.av-panel {padding:18px;border-radius:20px;background:white;border:1px solid var(--line);box-shadow:0 4px 12px #0d364504;min-width:0}
+.av-tile {width:40px;height:40px;border-radius:13px}
+.av-row {gap:10px}
+.av-row p {margin-top:3px}
+.av-home .av-link {margin-left:auto;font-size:13px;gap:2px;color:var(--blue);font-weight:700;white-space:nowrap}
+.av-link .av-icon,.av-foot .av-icon {width:16px;height:16px}
+.av-token-form,.av-track-actions {display:flex;gap:8px;margin-top:15px}
+.av-token-form input {background:#f6f9fb;border:1px solid #d5e0e7;border-radius:12px;min-width:0;padding:12px;flex:1;font:inherit;font-size:16px;color:#18394d;height:46px;box-shadow:none}
+.av-token-form input::placeholder {font-size:14px;color:#62768a}
+.av-home [hidden] {display:none!important}
+.av-home output {display:block;background:#e5f7f3;border-radius:14px;padding:14px;margin-top:12px;line-height:1.5;overflow-wrap:anywhere;font-weight:650}
+.av-home output[data-error=true] {background:#fff3dd;color:#804615}
+.av-track-actions button {flex:1;background:#edf6fa;border-radius:10px;font-size:13px;font-weight:650}
+.av-urgent {background:#fff2f2;border:1px solid #f5d9da;color:#a12840;border-radius:16px;gap:6px;padding:4px 10px;font-size:13px;font-weight:690;min-width:0}
+.av-urgent span {display:flex;align-items:center;gap:6px;margin-right:auto}
+.av-urgent .av-icon {width:18px;height:18px}
+.av-urgent a {font-weight:730;font-size:13px;padding:0 7px;text-decoration:underline;text-underline-offset:3px}
+.av-demo {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.av-demo button {justify-content:flex-start;padding:10px;font-weight:650;background:#f0f6fa;border-radius:12px;font-size:14px}
+.av-more {padding-top:10px;padding-bottom:6px}
+.av-more .av-item {width:100%;justify-content:flex-start;text-align:left;border-top:1px solid #eaf0f3;gap:12px;padding:13px 0}
+.av-item b,.av-item small {display:block}
+.av-item b {font-weight:670;line-height:1.4}
+.av-item>.av-icon {margin-left:auto;color:#5d778c;width:18px}
+.av-item:nth-child(odd) .av-tile {color:#365f9c;background:#e9f2fc}
+.av-item:hover,.av-demo button:hover {background:#f4fafb}
+.av-foot {justify-content:space-between;margin:14px 4px 0}
+.av-foot button {font-size:13px;font-weight:640;color:#4a6375}
+.portal-hospital .av-hero {background:linear-gradient(130deg,#123651,#146875)}
+.portal-hospital .av-copy :is(h2,p) {color:#fff}
+.portal-hospital .av-copy .av-solid {background:white;color:#103c51}
+@media(min-width:850px){
+  .av-grid {grid-template-columns:1.15fr 1fr;align-items:start;gap:20px}
+  .av-hero {min-height:248px}
+  .av-copy {padding:30px}
+  .av-grid>:not(.av-more) {grid-column:1}
+  .av-more {grid-column:2;grid-row:1 / span 4}
+  .av-more .av-item {padding:19px 0}
+  .av-home .av-item b {font-size:16px}
+  .av-home .av-item small {font-size:14px}
+}
+@media(max-width:900px) {
+  body .top-navbar {height:62px!important;min-height:62px!important;box-shadow:none!important;background:#fff!important;border-bottom:1px solid #e4edf1!important;padding:0 16px!important}
+  body .brand-logo .brand-icon {background:#087976!important;color:white!important;border-radius:12px!important;display:grid!important;place-items:center;min-width:36px!important;height:36px!important;width:36px!important}
+  body .brand-logo .brand-title {color:#0b374a!important;font-size:17px!important;letter-spacing:-.04em!important}
+  body .brand-logo .brand-title span {color:#087976!important}
+  body .brand-logo .brand-subtitle {display:none!important}
+  body .mobile-nav-actions button {background:#eef7f7!important;color:#06646d!important;border:0!important;border-radius:12px!important;font-size:13px!important;box-shadow:none!important;min-height:42px!important;min-width:42px!important;gap:5px}
+  body .mobile-book-btn .av-icon {width:18px;height:18px}
+  body:has(#view-home.active) .mobile-book-btn {display:none!important}
+  body .mobile-menu-toggle {margin-left:0!important}
+  .av-home {padding:20px 16px calc(105px + env(safe-area-inset-bottom))}
+  .av-grid {gap:15px}
+  body #mobile-bottom-nav.mobile-bottom-nav {
+    display:flex!important;position:fixed!important;inset:auto 0 0!important;width:100%!important;max-width:none!important;
+    height:calc(68px + env(safe-area-inset-bottom))!important;margin:0!important;padding:0 6px env(safe-area-inset-bottom)!important;
+    background:white!important;border-radius:0!important;border:0!important;border-top:1px solid #dce8ed!important;transform:none!important;
+    box-shadow:0 -4px 16px #0f384509!important;z-index:950!important
+  }
+  body #mobile-bottom-nav .mob-nav-btn {color:#576e80!important;display:flex!important;align-items:center!important;justify-content:center!important;background:none!important;gap:4px!important;margin:0!important;box-shadow:none!important}
+  body #mobile-bottom-nav .mob-nav-btn.active {color:#006c6e!important}
+  body #mobile-bottom-nav .mob-nav-label {color:inherit!important;letter-spacing:0!important;font-size:11px!important;text-transform:none!important;font-weight:650!important}
+  body #mobile-bottom-nav .av-icon {width:23px;height:23px}
+  body:has(input:focus,textarea:focus,select:focus,[contenteditable=true]:focus,.modal-backdrop[style*="display: flex"]) #mobile-bottom-nav.mobile-bottom-nav {display:none!important}
+}
+@media(max-width:365px) {
+  .av-home {padding-left:12px;padding-right:12px}
+  .av-live,.av-panel {padding-left:12px;padding-right:12px}
+  .av-home .av-tools button,.av-urgent,.av-urgent a {font-size:11.5px}
+  .av-urgent {gap:0;padding-inline:7px}
+  .av-urgent a {padding-inline:5px}
+  .av-copy {padding:16px}
+  .av-copy p {font-size:13px}
+  .av-copy .av-solid {padding:0 12px}
+  .av-live h2 {font-size:16px}
+  .av-row {gap:7px}
+  .av-home .av-link {font-size:12px}
+  .av-live .av-tile {width:32px;height:32px}
+}
+
+#visit-planner textarea {display:block;box-sizing:border-box;width:100%;font:inherit;font-size:16px;font-weight:400;resize:vertical;padding:12px;border:1px solid #cadfe7;border-radius:12px;margin-top:5px}
+#visit-planner input[type=checkbox] {min-height:0;width:20px;height:20px;accent-color:#087976;margin:0 10px 0 0;vertical-align:middle}
+#visit-planner label:has(input) {display:flex;align-items:center;min-height:44px;margin:0;font-size:14px}
+#visit-planner progress {width:100%;accent-color:#087976}
+#mobile-nav-drawer:not(.open) {box-shadow:none!important;visibility:hidden}
+#hospital-gate-modal #hospital-gate-card {border:0!important;border-radius:24px!important}
+#hospital-gate-modal #hospital-gate-card>div:first-child {background:linear-gradient(115deg,#10394c,#087679)!important;padding:24px 20px!important}
+#hospital-gate-modal #hosp-gate-password {padding-right:60px!important}
+#hospital-gate-modal #hosp-gate-toggle-icon {color:#066c74;font-size:13px;font-weight:700}
+#hospital-gate-modal #hosp-gate-submit-btn {background:#076970!important}
+#hospital-gate-modal :is(#hosp-gate-submit-btn,#hosp-gate-cancel-btn){min-height:46px;border-radius:12px;white-space:normal}
+@media(max-width:900px){
+  body footer {padding:24px 18px calc(100px + env(safe-area-inset-bottom))!important}
+  .av-copy h2 {font-size:28px}
+  body .av-home h1 {font-size:24px}
+  body .av-home .av-tools button {font-size:clamp(11px,3.28vw,14px)}
+  .av-row p {font-size:12px}
+}
+
+#modal-patient-registration .modal-dialog {overflow:hidden!important;display:flex!important;flex-direction:column;max-height:94dvh!important;border-radius:22px!important;min-width:0}
+#modal-patient-registration .modal-header {padding:16px 20px!important;flex-shrink:0}
+#modal-patient-registration .modal-header .material-symbols-outlined {display:none}
+#modal-patient-registration .modal-header h2 {font-weight:760!important;color:#122f45!important;letter-spacing:-.03em}
+#modal-patient-registration form {min-height:0;display:flex;flex-direction:column;overflow:hidden!important;margin:0}
+#modal-patient-registration form .modal-body {display:block!important;overflow-y:auto!important;min-height:0;max-height:none!important;padding:16px 20px!important;overscroll-behavior:contain}
+#modal-patient-registration form .modal-footer {padding:12px 20px!important;display:flex!important;flex-direction:row!important;gap:10px;flex:none}
+#modal-patient-registration form .modal-footer button {min-height:46px!important;flex:1 1 auto!important;width:auto!important;font-size:14px!important;padding:10px!important;border-radius:12px!important}
+#modal-patient-registration form .modal-footer button[type=submit] {background:#066e72!important;color:white!important}
+#modal-patient-registration .booking-step {display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:13px!important}
+#modal-patient-registration form [hidden] {display:none!important}
+#modal-patient-registration .booking-step .form-group {margin:0!important;min-width:0;display:flex;flex-direction:column;gap:5px}
+#modal-patient-registration .booking-step :is(label,.slot-note) {margin:0!important}
+#modal-patient-registration .booking-step .search-input {min-width:0;max-width:100%;width:100%;height:46px;font-size:16px!important;padding:9px 12px!important;border-radius:12px;border:1px solid #cddfe6;box-sizing:border-box;text-overflow:ellipsis;color:#14364d;background:white}
+#modal-patient-registration .booking-step label {color:#254457!important;font-size:14px!important;font-weight:650!important}
+#modal-patient-registration .booking-progress {display:flex;gap:7px;padding:8px 20px;flex:none;background:#f6fafb}
+#modal-patient-registration .booking-progress span {flex:1;font-size:12px;color:#547182;font-weight:600;border-bottom:3px solid #dfe9ee;padding:6px 0}
+#modal-patient-registration .booking-progress .reached {color:#006969;border-color:#109b92}
+#modal-patient-registration :is(.date-choices,.time-choices) {display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:5px!important}
+#modal-patient-registration .time-choices {grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important}
+#modal-patient-registration :is(.date-choices,.time-choices) button {min-width:0;min-height:46px;padding:7px 0;font:inherit;font-weight:600;font-size:12px;border-radius:10px;cursor:pointer;border:1px solid #c9dfea;background:white;color:#28475b}
+#modal-patient-registration .date-choices button {font-size:11px}
+#modal-patient-registration .date-choices strong {display:block;font-size:16px;margin-top:2px}
+#modal-patient-registration :is(.date-choices,.time-choices) button[aria-pressed=true] {background:#ddf6f0;border-color:#008c82;color:#035b59;box-shadow:inset 0 0 0 1px #008c82}
+#modal-patient-registration .time-choices button:disabled {color:#788793;background:#f1f4f7;text-decoration:line-through;cursor:default}
+#modal-patient-registration .booking-step:last-child>div {border-bottom:1px solid #e5edf2;padding-bottom:10px;overflow-wrap:anywhere;font-size:15px;font-weight:620;color:#143449}
+#modal-patient-registration .booking-step:last-child small {display:block;color:#537186;font-size:12px;margin-bottom:2px}
+#modal-patient-registration .booking-step:last-child p {border-radius:12px;background:#e8f7f5;font-size:14px;color:#075b58;padding:12px}
+@media(max-width:650px){
+    #modal-patient-registration {padding:0!important;align-items:flex-end!important}
+    #modal-patient-registration .modal-dialog {width:100%!important;max-width:100%!important;margin:0!important;border-radius:24px 24px 0 0!important;border:none!important}
+    #modal-patient-registration form .modal-footer {padding-bottom:max(14px,env(safe-area-inset-bottom))!important}
+    #modal-patient-registration .booking-step>div:has(#reg-insurance-fields-block)>div:first-child {flex-wrap:wrap;gap:8px}
+}
+
+#modal-appointment-success .av-pass {background:white;max-width:540px!important;width:100%;display:flex;flex-direction:column;max-height:94dvh!important;overflow:hidden!important;border-radius:22px!important;color:#12384a}
+.av-pass-scroll {padding:0 18px 12px;overflow-y:auto;min-height:0;overscroll-behavior:contain}
+.av-pass .av-pass-head {display:flex;flex-shrink:0;align-items:center;justify-content:space-between;gap:10px;padding:12px 18px}
+.av-pass h2 {font-size:1.2rem;letter-spacing:-.03em;color:#12384a;margin:0}
+.av-pass button {min-height:44px;min-width:44px;border-radius:12px;font:inherit;font-size:14px;font-weight:680;color:#145276;padding:8px 12px;border:0;background:#ebf4fa;cursor:pointer}
+.av-pass .av-pass-head:first-child button {font-size:24px;line-height:1}
+.av-pass .av-pass-head:last-child {border-top:1px solid #dde8ef;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.av-pass .av-finish {background:#076c72;color:white;flex:1}
+.av-pass .av-pass-stub {background:#075e68;color:white;padding:16px;border-radius:16px 16px 0 0;text-align:center}
+.av-pass .av-pass-stub strong {display:block;font-size:24px;line-height:1.3;margin:6px auto;font-weight:740}
+.av-pass .av-pass-stub span {font-size:12px;line-height:1.4;color:#d6fbf3;overflow-wrap:anywhere}
+.av-pass small {display:block;font-size:12px;font-weight:620;opacity:.85;margin-bottom:3px}
+.av-pass b {display:block;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
+.av-pass-details,.av-pass-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.av-pass-details {background:#eff8f9;border-radius:0 0 16px 16px;border-top:2px dashed #a5d2cf;padding:16px}
+.av-pass-details>div:nth-child(-n+2),.av-pass-details>div:nth-child(4),.av-pass-details>div:nth-child(3) {grid-column:1/-1}
+.av-pass .av-credentials {margin:12px auto;background:#fff6e3;padding:12px 14px;border-radius:14px}
+.av-pass summary {cursor:pointer;font-weight:690;font-size:14px}
+.av-pass p {font-size:13px;line-height:1.45}
+.av-pass .av-credentials b {margin:4px 0}
+.av-pass [hidden] {display:none!important}
+#modal-patient-registration .form-group a .material-symbols-outlined {display:none}
+@media(max-width:560px){#modal-appointment-success {padding:8px!important}}
+@media print {
+    body:has(#modal-appointment-success[style*="display: flex"]) > :not(#modal-appointment-success),
+    .av-pass-head,.av-credentials,.av-pass-actions {display:none!important}
+    #modal-appointment-success,#modal-appointment-success .av-pass,#modal-appointment-success .av-pass-scroll {
+        background:white!important;box-shadow:none!important;position:static!important;display:block!important;max-height:none!important;overflow:visible!important
+    }
+    .av-pass .av-pass-stub,.av-pass .av-pass-stub span {color:#102f45!important}
+}
+
+.av-pass .av-credentials:not([open]) > :not(summary) {display:none!important}

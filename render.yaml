@@ -17,6 +17,8 @@ services:
 
       # ── Supabase PostgreSQL (Hospital ERP) ────────────────────────────────
       # Set actual values in Render Dashboard → Environment
+      - key: MEDLENS_SCHEMA
+        sync: false
       - key: SUPABASE_DB_HOST
         sync: false
       - key: SUPABASE_DB_PORT

@@ -36,6 +36,7 @@ jobs:
       - name: Run P0 security & P1-P3 clinical test suites
         env:
           PYTHONPATH: ".:.."
+          MEDLENS_TEST_SQLITE: "1"
           AVENQRA_ENV: "development"
           AVENQRA_SEED_DEMO: "true"
         run: |

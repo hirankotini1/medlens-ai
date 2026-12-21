@@ -149,6 +149,9 @@ def require_gateway_auth(
     x_admin_token: Optional[str] = Header(None),
 ) -> Dict[str, Any]:
     """Verifies gateway token strictly from env secret or registered device token hash (no auto-adoption)."""
+    from disease_prediction.api.postgres import staging
+    if staging():
+        raise HTTPException(status_code=503, detail="SMS dispatch disabled in staging")
     valid_secrets = get_valid_admin_secrets()
     
     # 1. Explicit master admin / pairing secret check from environment variables

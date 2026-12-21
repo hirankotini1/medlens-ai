@@ -381,25 +381,23 @@ def staff_login (req :StaffLoginRequest ,request :Request ):
                     headers ={"Retry-After":str (retry_after )}
                 )
 
-    staff =SupabaseHospitalClient .authenticate_staff (req .username ,req .password )
-    if not staff :
-        try :
-            try :
-                from disease_prediction .api import database as db 
-            except ImportError :
-                import database as db 
-            local_user =db .authenticate_user (req .username .strip (),req .password )
-            if local_user :
-                staff ={
-                "staff_id":f"STAFF-{local_user ['username'].upper ()}",
-                "name":local_user .get ("full_name")or local_user ["username"],
-                "username":local_user ["username"],
-                "role":sec .normalize_role (local_user .get ("role","receptionist")),
-                "department":"Hospital Operations",
-                "hospital_id":local_user .get ("hospital_id","HOSP-DEFAULT"),
+    try:
+        staff = SupabaseHospitalClient.authenticate_staff(req.username, req.password)
+        if not staff:
+            from disease_prediction.api import database as db
+            local_user = db.authenticate_user(req.username.strip(), req.password)
+            if local_user:
+                staff = {
+                    "staff_id": f"STAFF-{local_user['username'].upper()}",
+                    "name": local_user.get("full_name") or local_user["username"],
+                    "username": local_user["username"],
+                    "role": sec.normalize_role(local_user.get("role", "receptionist")),
+                    "department": "Hospital Operations",
+                    "hospital_id": local_user.get("hospital_id", "HOSP-DEFAULT"),
                 }
-        except Exception :
-            staff =None 
+    except Exception as exc:
+        logger.warning("Staff sign-in unavailable (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Staff sign-in is temporarily unavailable. Please try again later.") from None
     if not staff :
         if login_limiter :
             is_locked_ip ,lock_ip_time =login_limiter .record_failure (ip_key )
@@ -480,7 +478,7 @@ def register_patient_record (
     req :PatientRegisterRequest ,
     auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_RECEPTIONIST ,sec .ROLE_DOCTOR ,sec .ROLE_NURSE ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
 ):
-    """Registers a new patient permanently in Supabase & SQLite."""
+    """Registers a new patient permanently in Supabase."""
     try :
         data =req .model_dump ()
         if not data .get ("full_name")and data .get ("name"):
@@ -496,29 +494,9 @@ def register_patient_record (
             data ["reason_for_visit"]=data .get ("reason")or data .get ("symptoms")
 
         import disease_prediction .api .database as db 
-        sqlite_res =db .register_patient_appointment (data )
-
-
-        if sqlite_res .get ("patient_id"):
-            data ["patient_id"]=sqlite_res ["patient_id"]
-
-        try :
-            patient =SupabaseHospitalClient .register_patient (data )
-        except Exception as supa_err :
-            logger .warning (f"Supabase registration error: {supa_err }")
-            patient =dict (data )
-
-
-        active_pin =sqlite_res .get ("pin")or sqlite_res .get ("access_pin")
-        if active_pin :
-            patient ["pin"]=active_pin 
-            patient ["access_pin"]=active_pin 
-        patient ["patient_id"]=data .get ("patient_id",sqlite_res .get ("patient_id"))
-
-        if sqlite_res .get ("appointment_id"):
-            patient ["appointment_id"]=sqlite_res ["appointment_id"]
-            patient ["appointment"]=sqlite_res 
-
+        appointment = db.register_patient_appointment(data)
+        patient = dict(appointment)
+        patient["appointment"] = appointment
         return patient 
     except Exception as e :
         raise HTTPException (status_code =500 ,detail =f"Failed to register patient: {str (e )}")
@@ -536,23 +514,14 @@ def list_patients (
     try :
         search_query =q or query 
         import disease_prediction .api .database as db 
-        sqlite_patients =[]
-        try :
-            sqlite_patients =db .get_all_patients_public ()
-        except Exception as sq_err :
-            logger.warning(f"Error loading sqlite patients: {sq_err}") 
-
-        supa_patients =[]
-        try :
-            supa_patients =SupabaseHospitalClient .list_patients (query =search_query ,limit =limit )
-        except Exception :
-            pass 
+        clinical_patients = db.get_all_patients_public()
+        supa_patients = SupabaseHospitalClient.list_patients(query=search_query, limit=limit)
 
         seen =set ()
         merged =[]
 
 
-        for p in sqlite_patients :
+        for p in clinical_patients :
             pid =p .get ("patient_id")or p .get ("id")
             pname =p .get ("name")or p .get ("full_name")or ""
             pphone =p .get ("phone")or p .get ("contact")or ""
@@ -755,9 +724,13 @@ auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_LAB_TECH ,sec .RO
         raise HTTPException (status_code =500 ,detail =f"Failed to fetch lab orders: {str (e )}")
 
 
-class LabResultUpdateRequest (BaseModel ):
-    order_id :str 
-    is_delayed :Optional [bool ]=None 
+class LabResultUpdateRequest(BaseModel):
+    result_value: str
+    reference_range: str = ""
+    technician_notes: str = ""
+    result_unit: str = ""
+    is_delayed: Optional[bool] = None
+    order_id: Optional[str] = None
 
 
 @router .post ("/lab/orders/{order_id}/result")
@@ -768,8 +741,14 @@ def complete_lab_order (
 ):
     """Marks a laboratory test order as Completed in Supabase and recalculates TAT."""
     try :
-        is_delayed =req .is_delayed if req else None 
-        res =SupabaseHospitalClient .update_lab_result (order_id ,is_delayed =is_delayed )
+        if not req or not req.result_value.strip() or (req.order_id and req.order_id != order_id):
+            raise HTTPException(status_code=422, detail="Provide a result for the selected order.")
+        try:
+            res = SupabaseHospitalClient.update_lab_result(
+                order_id, req.result_value.strip(), req.reference_range, req.technician_notes,
+                req.result_unit, auth.get("staff_id") or auth.get("sub"), req.is_delayed)
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
         if not res :
             raise HTTPException (status_code =404 ,detail =f"Lab order {order_id } not found.")
         return {
@@ -865,7 +844,7 @@ def calculate_patient_inpatient_bill (
         insurance_deduction =0.0 
         net_payable =gross_total 
 
-    bill_id =f"INV-2026-{req .patient_id .replace ('PAT-','')if req .patient_id else '8891'}"
+    bill_id = None
 
     bill_data ={
     "status":"success",
@@ -898,25 +877,22 @@ def calculate_patient_inpatient_bill (
     }
 
 
-    try :
-        SupabaseHospitalClient .save_billing_invoice (bill_data )
-    except Exception as e :
-        print (f"[BILLING-WARN] Failed to auto-persist invoice to Supabase: {e }")
+    try:
+        invoice = SupabaseHospitalClient.save_billing_invoice(bill_data)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Invoice could not be saved.") from exc
+    bill_data.update(bill_id=invoice["invoice_id"], bed_id=invoice["bed_id"])
+    return bill_data
 
-    return bill_data 
 
-
-@router .post ("/billing/save")
-def save_inpatient_billing_invoice (
-    invoice_data :Dict [str ,Any ],
-    auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_RECEPTIONIST ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
+@router.post("/billing/save")
+def save_inpatient_billing_invoice(
+    req: BillGenerateRequest,
+    auth: Dict[str, Any] = Depends(sec.require_roles({sec.ROLE_RECEPTIONIST, sec.ROLE_HOSPITAL_ADMIN, sec.ROLE_SUPER_ADMIN})),
 ):
-    """Persists a calculated inpatient invoice directly in Supabase."""
-    try :
-        res =SupabaseHospitalClient .save_billing_invoice (invoice_data )
-        return {"status":"success","message":"Invoice saved to Supabase.","invoice":res }
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to save billing invoice: {str (e )}")
+    return {"status": "success", "invoice": calculate_patient_inpatient_bill(req, auth)}
 
 
 @router .get ("/billing/invoices")
@@ -937,7 +913,7 @@ class MarkPaidRequest (BaseModel ):
     admission_id :str 
     patient_id :str 
     bill_id :Optional [str ]=None 
-    net_payable :Optional [float ]=0.0 
+    net_payable: Optional[float] = None
 
 
 @router .post ("/billing/mark-paid")
@@ -945,44 +921,13 @@ def mark_bill_as_paid (
     req :MarkPaidRequest ,
     auth :Dict [str ,Any ]=Depends (sec .require_roles ({sec .ROLE_RECEPTIONIST ,sec .ROLE_HOSPITAL_ADMIN ,sec .ROLE_SUPER_ADMIN })),
 ):
-    """
-    Marks a patient bill as PAID.
-    1. Discharges the patient (frees the bed) if still Active.
-    2. Updates invoice status to 'Paid' in Supabase billing_invoices.
-    3. Returns updated state for frontend to refresh.
-    """
-    try :
-
-        discharge_result =None 
-        try :
-            discharge_result =SupabaseHospitalClient .discharge_patient (req .admission_id )
-        except Exception as de :
-            print (f"[BILLING-MARK-PAID] Discharge attempt: {de } (may already be discharged)")
-
-
-        sb =SupabaseHospitalClient .get_connection ()
-        sc =sb .cursor ()
-        if req .bill_id :
-            sc .execute (
-            "UPDATE billing_invoices SET status = 'Paid' WHERE invoice_id = %s",
-            (req .bill_id ,)
-            )
-        else :
-            sc .execute (
-            "UPDATE billing_invoices SET status = 'Paid' WHERE patient_id = %s AND status != 'Paid'",
-            (req .patient_id ,)
-            )
-        sb .commit ()
-        sb .close ()
-
-        return {
-        "status":"success",
-        "message":f"Bill for patient {req .patient_id } marked as PAID. Bed freed.",
-        "discharge":discharge_result ,
-        "bill_id":req .bill_id 
-        }
-    except Exception as e :
-        raise HTTPException (status_code =500 ,detail =f"Failed to mark bill as paid: {str (e )}")
+    if not req.bill_id or req.net_payable is None:
+        raise HTTPException(status_code=422, detail="A saved invoice and amount are required.")
+    try:
+        SupabaseHospitalClient.mark_paid(req.bill_id, req.admission_id, req.patient_id, req.net_payable)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"status": "success", "bill_id": req.bill_id, "message": "Invoice paid."}
 
 
 @router .get ("/billing/amenity-rates")
@@ -1166,7 +1111,7 @@ def get_real_hospital_analytics (
     auth :Dict [str ,Any ]=Depends (sec .require_roles (sec .CLINICAL_AND_OPS_ROLES )),
 ):
     """
-    Computes live empty-state-safe operational analytics strictly from SQLite & PostgreSQL
+    Computes live empty-state-safe operational analytics strictly from Supabase
     records (never fabricated numbers).
     """
     import disease_prediction .api .database as db 

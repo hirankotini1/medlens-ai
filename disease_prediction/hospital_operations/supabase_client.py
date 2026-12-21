@@ -6,6 +6,8 @@ import os
 import hmac
 import hashlib 
 import secrets
+from contextlib import closing
+from psycopg2.extras import Json
 import psycopg2 
 from psycopg2 .extras import RealDictCursor 
 from typing import List ,Dict ,Any ,Optional 
@@ -56,43 +58,30 @@ class SupabaseHospitalClient :
     def get_connection ():
         if not (SUPABASE_HOST and SUPABASE_USER and SUPABASE_PASSWORD):
             raise RuntimeError("Supabase database environment variables are not configured.")
-        return psycopg2 .connect (
-        host =SUPABASE_HOST ,
-        port =SUPABASE_PORT ,
-        user =SUPABASE_USER ,
-        password =SUPABASE_PASSWORD ,
-        dbname =SUPABASE_DBNAME ,
-        connect_timeout =8 
-        )
-
-
-
+        from disease_prediction.api.postgres import erp_connection, test_sqlite
+        if test_sqlite():
+            raise RuntimeError("Live Supabase disabled during SQLite tests")
+        return erp_connection()
 
     @classmethod 
     def authenticate_staff (cls ,username :str ,password :str )->Optional [Dict [str ,Any ]]:
         """Authenticates a staff user strictly via stored password hash (no hardcoded demo backdoors)."""
-        if not cls.is_configured():
+        from disease_prediction.api.postgres import test_sqlite
+        if not cls.is_configured() or test_sqlite():
             return None
-        try :
-            conn =cls .get_connection ()
-            cur =conn .cursor (cursor_factory =RealDictCursor )
-            u_clean = username.strip().lower()
-
-            cur .execute ("""
-            SELECT staff_id, name, username, role, department, status, created_at, password_hash
-            FROM staff_users
-            WHERE (LOWER(username) = %s OR LOWER(staff_id) = %s) AND status = 'Active';
-            """,(u_clean, u_clean))
-            staff =cur .fetchone ()
-            conn .close ()
-            
-            if staff and _verify_staff_password(password, staff.get('password_hash')):
-                staff_dict = dict(staff)
-                staff_dict.pop('password_hash', None)
-                return staff_dict
-            return None 
-        except Exception :
-            return None 
+        key = username.strip().lower()
+        with closing(cls.get_connection()) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("""
+                SELECT staff_id, name, username, role, department, status, created_at, password_hash
+                FROM staff_users
+                WHERE (LOWER(username) = %s OR LOWER(staff_id) = %s) AND status = 'Active'
+            """, (key, key))
+            staff = cur.fetchone()
+        if staff and _verify_staff_password(password, staff.get("password_hash")):
+            profile = dict(staff)
+            profile.pop("password_hash", None)
+            return profile
+        return None
 
     @classmethod 
     def get_staff_by_id (cls ,staff_id :str )->Optional [Dict [str ,Any ]]:
@@ -229,68 +218,6 @@ class SupabaseHospitalClient :
 
 
     @classmethod 
-    def register_patient (cls ,data :Dict [str ,Any ])->Dict [str ,Any ]:
-        """Registers a new outpatient/inpatient permanently in Supabase."""
-        try :
-            conn =cls .get_connection ()
-            cur =conn .cursor (cursor_factory =RealDictCursor )
-
-            patient_id =data .get ("patient_id")or f"PAT-{datetime .now ().strftime ('%m%d%H%M%S')}"
-            full_name =data .get ("full_name")or data .get ("name")
-            phone =data .get ("phone")
-
-
-            cur .execute ("""
-            SELECT * FROM patient_admissions 
-            WHERE (patient_id = %s OR (phone = %s AND full_name = %s))
-            LIMIT 1;
-            """,(patient_id ,phone ,full_name ))
-            existing =cur .fetchone ()
-
-            if existing :
-                conn .close ()
-                return dict (existing )
-
-            reg_id =f"REG-{datetime .now ().strftime ('%Y%m%d%H%M%S')}"
-            cur .execute ("""
-            INSERT INTO patient_admissions (
-                admission_id, patient_id, full_name, age, gender, phone, email, address,
-                has_insurance, insurance_provider, policy_number, status
-            ) VALUES (
-                %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, 'Registered'
-            ) RETURNING *;
-            """,(
-            reg_id ,
-            patient_id ,
-            full_name ,
-            data .get ("age"),
-            data .get ("gender"),
-            phone ,
-            data .get ("email"),
-            data .get ("address"),
-            bool (data .get ("insurance_covered",False )),
-            data .get ("insurance_provider"),
-            data .get ("policy_number")
-            ))
-            new_reg =cur .fetchone ()
-            conn .commit ()
-            conn .close ()
-            return dict (new_reg )if new_reg else {
-            "patient_id":patient_id ,
-            "full_name":full_name ,
-            "age":data .get ("age"),
-            "gender":data .get ("gender"),
-            "phone":phone ,
-            "email":data .get ("email"),
-            "address":data .get ("address"),
-            "created_at":datetime .now ().isoformat ()
-            }
-        except Exception as e :
-            print (f"[SUPABASE-ERROR] register_patient: {e }")
-            raise e 
-
-    @classmethod 
     def list_patients (cls ,query :Optional [str ]=None ,limit :int =50 )->List [Dict [str ,Any ]]:
         """Lists and searches unique patients from admissions & clinical history."""
         try :
@@ -359,18 +286,25 @@ class SupabaseHospitalClient :
                     raise ValueError (f"BED_UNAVAILABLE: Bed {requested_bed_id } is currently {b_info ['status']if b_info else 'Non-existent'}.")
                 assigned_ward =b_info ["ward_name"]
 
-            admission_id =f"ADM-{datetime .now ().strftime ('%Y%m%d%H%M%S')}"
-            patient_id =data .get ("patient_id")or f"PAT-{datetime .now ().strftime ('%m%d%H%M')}"
+            admission_id = "ADM-" + secrets.token_hex(12).upper()
+            patient_id =data .get ("patient_id")or "PAT-" + secrets.token_hex(12).upper()
 
 
-            cur .execute ("SELECT admission_id FROM patient_admissions WHERE patient_id = %s AND status = 'Active';",(patient_id ,))
+            cur.execute("""
+                SELECT full_name FROM patient_admissions WHERE patient_id=%s
+                UNION ALL SELECT name FROM patients WHERE patient_id=%s
+            """, (patient_id, patient_id))
+            if any(r["full_name"].strip().casefold() != data["full_name"].strip().casefold() for r in cur.fetchall()):
+                conn.close()
+                raise ValueError("Patient ID and name do not match. Check the selected record.")
+            cur.execute("SELECT admission_id FROM patient_admissions WHERE patient_id = %s AND status = 'Active'", (patient_id,))
             active_adm =cur .fetchone ()
             if active_adm :
                 conn .close ()
                 raise ValueError (f"PATIENT_ALREADY_ADMITTED: Patient {patient_id } already has an active admission ({active_adm ['admission_id']}).")
 
 
-            cur .execute ("DELETE FROM patient_admissions WHERE patient_id = %s AND status = 'Registered';",(patient_id ,))
+            # Keep the original registration as patient history.
 
 
             cur .execute ("""
@@ -526,84 +460,25 @@ class SupabaseHospitalClient :
             return []
 
     @classmethod 
-    def update_lab_result (cls ,order_id :str ,is_delayed :Optional [bool ]=None )->Dict [str ,Any ]:
-        """Marks a lab test order as Completed in Supabase and recalculates turnaround time."""
-        try :
-            conn =cls .get_connection ()
-            cur =conn .cursor (cursor_factory =RealDictCursor )
+    def update_lab_result(cls, order_id, result_value, reference_range, technician_notes, result_unit, recorded_by, is_delayed=None):
+        with closing(cls.get_connection()) as conn, conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("""
+                UPDATE lab_order_to_result
+                SET result_value=%s, reference_range=%s, technician_notes=%s, result_unit=%s,
+                    recorded_by=%s, status='Completed', resulted_at=localtimestamp,
+                    turnaround_hours=round(extract(epoch from (localtimestamp-ordered_at))/3600, 2),
+                    is_delayed=coalesce(%s, localtimestamp-ordered_at > interval '4 hours')
+                WHERE order_id=%s AND resulted_at IS NULL
+                  AND NOT EXISTS (SELECT FROM migration_review WHERE issue IN ('unknown_lab_patient','invalid_lab_time')
+                                  AND source_key=%s AND resolved_at IS NULL)
+                RETURNING *
+            """, (result_value, reference_range, technician_notes, result_unit, recorded_by, is_delayed, order_id, order_id))
+            row = cur.fetchone()
+            if not row:
+                raise ValueError("Order missing, already finalized or awaiting review.")
+            return dict(row)
 
-
-            cur .execute ("SELECT * FROM lab_order_to_result WHERE order_id = %s LIMIT 1;",(order_id ,))
-            order =cur .fetchone ()
-            if not order :
-                conn .close ()
-                return {}
-
-            now =datetime .now ()
-            ordered_at =order .get ("ordered_at")or now 
-            tat_hours =round (max (0.5 ,(now -ordered_at ).total_seconds ()/3600.0 ),1 )
-            delayed_flag =is_delayed if is_delayed is not None else (tat_hours >4.0 )
-
-            cur .execute ("""
-            UPDATE lab_order_to_result
-            SET resulted_at = %s, turnaround_hours = %s, is_delayed = %s
-            WHERE order_id = %s
-            RETURNING *;
-            """,(now ,tat_hours ,delayed_flag ,order_id ))
-            updated =cur .fetchone ()
-            conn .commit ()
-            conn .close ()
-            return dict (updated )if updated else {}
-        except Exception as e :
-            print (f"[SUPABASE-ERROR] update_lab_result: {e }")
-            raise e 
-
-
-
-
-    @classmethod 
-    def init_db_schema (cls ):
-        """Initializes billing_invoices table and index optimizations in Supabase PostgreSQL."""
-        try :
-            conn =cls .get_connection ()
-            cur =conn .cursor ()
-
-            cur .execute ("""
-            CREATE TABLE IF NOT EXISTS billing_invoices (
-                invoice_id VARCHAR PRIMARY KEY,
-                patient_id VARCHAR NOT NULL,
-                patient_name VARCHAR NOT NULL,
-                bed_id VARCHAR,
-                bed_type VARCHAR,
-                days_stayed INTEGER,
-                daily_bed_rate NUMERIC,
-                total_bed_charges NUMERIC,
-                total_doctor_charges NUMERIC,
-                total_nursing_charges NUMERIC,
-                total_lab_charges NUMERIC,
-                total_pharmacy_charges NUMERIC,
-                gross_subtotal NUMERIC,
-                tax_gst NUMERIC,
-                gross_total NUMERIC,
-                is_insured BOOLEAN,
-                insurance_provider VARCHAR,
-                policy_number VARCHAR,
-                insurance_deduction NUMERIC,
-                net_payable NUMERIC,
-                status VARCHAR DEFAULT 'Generated',
-                created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-            );
-            
-            CREATE INDEX IF NOT EXISTS idx_invoices_patient ON billing_invoices(patient_id);
-            CREATE INDEX IF NOT EXISTS idx_beds_status ON hospital_beds(status);
-            CREATE INDEX IF NOT EXISTS idx_admissions_status ON patient_admissions(status);
-            """)
-            conn .commit ()
-            conn .close ()
-        except Exception as e :
-            print (f"[SUPABASE-ERROR] init_db_schema: {e }")
-
-    @classmethod 
+    @classmethod
     def update_bed_status (cls ,bed_id :str ,status :str ,current_patient_id :Optional [str ]=None )->Dict [str ,Any ]:
         """Updates bed status directly in Supabase (e.g. Available, Occupied, Needs Cleaning, Maintenance)."""
         try :
@@ -630,69 +505,54 @@ class SupabaseHospitalClient :
             raise e 
 
     @classmethod 
-    def save_billing_invoice (cls ,data :Dict [str ,Any ])->Dict [str ,Any ]:
-        """Persists an itemized inpatient invoice safely in Supabase."""
-        try :
-            cls .init_db_schema ()
-            conn =cls .get_connection ()
-            cur =conn .cursor (cursor_factory =RealDictCursor )
+    def save_billing_invoice(cls, data):
+        admission = data.get("admission_id")
+        patient = data.get("patient_id")
+        if not admission or not patient:
+            raise ValueError("Select an admission and patient before saving.")
+        with closing(cls.get_connection()) as conn, conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("""SELECT * FROM patient_admissions WHERE admission_id=%s AND patient_id=%s
+                           AND status IN ('Active','Discharged') FOR UPDATE""", (admission, patient))
+            stay = cur.fetchone()
+            if not stay or stay["full_name"].strip().casefold() != data["patient_name"].strip().casefold():
+                raise ValueError("Admission does not match this patient.")
+            cur.execute("SELECT * FROM billing_invoices WHERE admission_id=%s FOR UPDATE", (admission,))
+            existing = cur.fetchone()
+            if existing and existing["status"] != "Generated":
+                raise ValueError("This admission already has a finalized invoice.")
+            invoice_id = existing["invoice_id"] if existing else "INV-" + secrets.token_hex(12).upper()
+            values = {key: data[key] for key in (
+                "patient_id", "admission_id", "days_stayed", "daily_bed_rate", "total_bed_charges",
+                "total_doctor_charges", "total_nursing_charges", "total_lab_charges", "total_pharmacy_charges",
+                "gross_subtotal", "tax_gst", "gross_total", "is_insured", "insurance_provider",
+                "policy_number", "insurance_deduction", "net_payable"
+            )}
+            values.update(patient_name=stay["full_name"], bed_id=stay["assigned_bed_id"],
+                          bed_type=data["bed_type"], details=Json(data), status="Generated")
+            # Column names come only from the fixed list above.
+            columns = ",".join(values)
+            marks = ",".join(["%s"] * len(values))
+            cur.execute(f"""INSERT INTO billing_invoices (invoice_id,{columns})
+                           VALUES (%s,{marks}) ON CONFLICT (admission_id) DO UPDATE
+                           SET ({columns})=({','.join('EXCLUDED.' + k for k in values)})
+                           WHERE billing_invoices.status='Generated' RETURNING *""",
+                        (invoice_id, *values.values()))
+            return dict(cur.fetchone())
 
-            invoice_id =data .get ("bill_id")or data .get ("invoice_id")or f"INV-2026-{datetime .now ().strftime ('%m%d%H%M%S')}"
+    @classmethod
+    def mark_paid(cls, invoice_id, admission_id, patient_id, amount):
+        with closing(cls.get_connection()) as conn, conn, conn.cursor() as cur:
+            cur.execute("""UPDATE billing_invoices SET status='Paid',paid_at=now()
+                           WHERE invoice_id=%s AND admission_id=%s AND patient_id=%s
+                             AND net_payable=%s AND status='Generated' RETURNING invoice_id""",
+                        (invoice_id, admission_id, patient_id, amount))
+            if not cur.fetchone():
+                raise ValueError("Invoice changed, already paid, or does not match this admission.")
 
-            cur .execute ("""
-            INSERT INTO billing_invoices (
-                invoice_id, patient_id, patient_name, bed_id, bed_type,
-                days_stayed, daily_bed_rate, total_bed_charges, total_doctor_charges,
-                total_nursing_charges, total_lab_charges, total_pharmacy_charges,
-                gross_subtotal, tax_gst, gross_total, is_insured,
-                insurance_provider, policy_number, insurance_deduction, net_payable, status
-            ) VALUES (
-                %s, %s, %s, %s, %s,
-                %s, %s, %s, %s,
-                %s, %s, %s,
-                %s, %s, %s, %s,
-                %s, %s, %s, %s, %s
-            )
-            ON CONFLICT (invoice_id) DO UPDATE SET
-                net_payable = EXCLUDED.net_payable,
-                status = EXCLUDED.status
-            RETURNING *;
-            """,(
-            invoice_id ,
-            data .get ("patient_id"),
-            data .get ("patient_name"),
-            data .get ("bed_id"),
-            data .get ("bed_type"),
-            int (data .get ("days_stayed")or 1 ),
-            float (data .get ("daily_bed_rate")or 0.0 ),
-            float (data .get ("total_bed_charges")or 0.0 ),
-            float (data .get ("total_doctor_charges")or 0.0 ),
-            float (data .get ("total_nursing_charges")or 0.0 ),
-            float (data .get ("total_lab_charges")or 0.0 ),
-            float (data .get ("total_pharmacy_charges")or 0.0 ),
-            float (data .get ("gross_subtotal")or 0.0 ),
-            float (data .get ("tax_gst")or 0.0 ),
-            float (data .get ("gross_total")or 0.0 ),
-            bool (data .get ("is_insured",False )),
-            data .get ("insurance_provider"),
-            data .get ("policy_number"),
-            float (data .get ("insurance_deduction")or 0.0 ),
-            float (data .get ("net_payable")or 0.0 ),
-            data .get ("status","Generated")
-            ))
-            invoice =cur .fetchone ()
-            conn .commit ()
-            conn .close ()
-            return dict (invoice )if invoice else {}
-        except Exception as e :
-            print (f"[SUPABASE-ERROR] save_billing_invoice: {e }")
-            raise e 
-
-    @classmethod 
+    @classmethod
     def list_billing_invoices (cls ,patient_id :Optional [str ]=None ,limit :int =50 )->List [Dict [str ,Any ]]:
         """Lists persistent billing invoices from Supabase."""
         try :
-            cls .init_db_schema ()
             conn =cls .get_connection ()
             cur =conn .cursor (cursor_factory =RealDictCursor )
             sql ="SELECT * FROM billing_invoices WHERE 1=1"
