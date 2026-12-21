@@ -17268,3 +17268,45 @@ body.portal-patient .ml-hero-buttons {
         gap: 10px !important;
     }
 }
+.report-hover, .upload-dropzone:focus-visible, .compare-dropzone:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: 3px;
+}
+.table-search:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 4px;
+    font-size: .84rem;
+    color: var(--text-main);
+}
+.table-search input {
+    flex: 1 1 150px;
+    min-width: 0;
+    max-width: 340px;
+    padding: 9px 12px;
+    border: 1px solid var(--outline, #94a3b8);
+    border-radius: 9px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+}
+.table-search button {
+    border: 0;
+    background: transparent;
+    color: var(--primary);
+    font-weight: 700;
+    cursor: pointer;
+    padding: 8px;
+}
+@media screen { tr.search-miss { display: none !important; } }
+@media print { .table-search { display: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+    }
+}

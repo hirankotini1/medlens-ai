@@ -3067,25 +3067,50 @@ function handleAnalyzerFileSelect(e) {
     if (file) setupSelectedAnalyzerFile(file);
 }
 
+
+function validReport(file) {
+    let error = '';
+    if (!file.size) error = 'This file is empty. Choose another report.';
+    else if (file.size > 10 * 1024 * 1024) error = 'Choose a report of 10 MB or less.';
+    else if (!/\.(pdf|csv|jpe?g|png|txt)$/i.test(file.name)) error = 'Choose a PDF, CSV, JPG, PNG or TXT report.';
+    if (error) alert(error);
+    return !error;
+}
+
 function setupAnalyzerDragDrop() {
-    const dropZone = document.getElementById('anl-drop-zone');
-    if (!dropZone) return;
-
-    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(name => {
-        dropZone.addEventListener(name, (e) => { e.preventDefault(); e.stopPropagation(); });
-    });
-
-    dropZone.addEventListener('drop', (e) => {
-        const files = e.dataTransfer.files;
-        if (files.length) setupSelectedAnalyzerFile(files[0]);
-    });
+    setupTableSearch();
+    for (const type of ['anl', 'cmp-baseline', 'cmp-current']) {
+        const zone = document.getElementById(type === 'anl' ? 'anl-drop-zone' : type + '-dropzone');
+        if (!zone || zone.dataset.ready) continue;
+        zone.dataset.ready = 'true';
+        zone.tabIndex = 0;
+        zone.setAttribute('role', 'button');
+        zone.setAttribute('aria-label', 'Choose ' + (type.split('-')[1] || 'lab') + ' report, up to 10 MB');
+        zone.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                zone.click();
+            }
+        });
+        for (const name of ['dragenter', 'dragover', 'dragleave', 'drop']) {
+            zone.addEventListener(name, event => {
+                event.preventDefault();
+                event.stopPropagation();
+                zone.classList.toggle('report-hover', name === 'dragenter' || name === 'dragover');
+                if (name !== 'drop') return;
+                const files = event.dataTransfer.files;
+                if (files.length !== 1) return alert('Drop one report at a time.');
+                if (type === 'anl') setupSelectedAnalyzerFile(files[0]);
+                else selectComparisonReport(files[0], type.split('-')[1]);
+            });
+        }
+    }
 }
 
 function setupSelectedAnalyzerFile(file) {
-    if (file.size > 10 * 1024 * 1024) {
-        alert("Selected file exceeds the maximum 10MB limit.");
-        return;
-    }
+    document.getElementById('anl-file-input').value = '';
+    if (!validReport(file)) return;
+    resetAnalyzerUpload();
     selectedAnalyzerFile = file;
 
     document.getElementById('anl-file-name').innerText = file.name;
@@ -3114,6 +3139,7 @@ async function triggerReportExtraction() {
         return;
     }
 
+    const sourceFile = selectedAnalyzerFile;
     const loadingEl = document.getElementById('anl-extract-loading');
     const extractBtn = document.getElementById('btn-extract-params');
     loadingEl.style.display = 'block';
@@ -3133,7 +3159,9 @@ async function triggerReportExtraction() {
             throw new Error(err.detail || "Extraction failed");
         }
 
-        currentExtractedData = await safeJson(res);
+        const extracted = await safeJson(res);
+        if (sourceFile !== selectedAnalyzerFile) return;
+        currentExtractedData = extracted;
 
 
         const meta = currentExtractedData.metadata || {};
@@ -3379,6 +3407,7 @@ async function triggerFinalAIAnalysis() {
     const reviewedMeta = getReviewedMetadata();
 
     const loadingEl = document.getElementById('anl-analysis-loading');
+    const sourceFile = selectedAnalyzerFile;
     const resultsSheet = document.getElementById('anl-results-sheet');
     loadingEl.style.display = 'block';
     resultsSheet.style.display = 'none';
@@ -3442,6 +3471,7 @@ async function triggerFinalAIAnalysis() {
         }
 
         const analysisData = await safeJson(res);
+        if (sourceFile !== selectedAnalyzerFile) return;
         completeStep(2); completeStep(4);
         renderVisualHealthSummary(analysisData);
         resultsSheet.style.display = 'block';
@@ -4073,14 +4103,18 @@ function handleCompareFileSelect(event, type) {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
 
-    compareFiles[type] = file;
+    event.target.value = '';
+    selectComparisonReport(file, type);
+}
 
-    const dropzone = document.getElementById(`cmp-${type}-dropzone`);
-    const label = document.getElementById(`cmp-${type}-label`);
-    if (dropzone) dropzone.classList.add('has-file');
-    if (label) {
-        label.innerHTML = `<strong style="color: #059669;">✓ ${file.name}</strong> (${Math.round(file.size / 1024)} KB)`;
-    }
+function selectComparisonReport(file, type) {
+    if (!validReport(file)) return;
+    compareFiles[type] = file;
+    document.getElementById('compare-results-container').style.display = 'none';
+    document.getElementById('cmp-' + type + '-dropzone').classList.add('has-file');
+    const label = document.getElementById('cmp-' + type + '-label');
+    label.textContent = file.name + ' (' + Math.ceil(file.size / 1024) + ' KB)';
+    label.style.overflowWrap = 'anywhere';
 }
 
 async function runReportComparison() {
@@ -4089,6 +4123,7 @@ async function runReportComparison() {
         return;
     }
 
+    const { baseline, current } = compareFiles;
     const btn = document.getElementById('btn-run-comparison');
     const resultsContainer = document.getElementById('compare-results-container');
     const summaryBar = document.getElementById('compare-summary-bar');
@@ -4115,6 +4150,7 @@ async function runReportComparison() {
         }
 
         const data = await safeJson(res);
+        if (baseline !== compareFiles.baseline || current !== compareFiles.current) return;
         const comparisons = data.comparisons || [];
         const summary = data.summary || { improving: 0, worsening: 0, stable: 0 };
 
@@ -9597,6 +9633,7 @@ const SAMPLE_ANALYZER_DATA = {
 
 function loadSampleAnalyzerReport(type) {
     const sample = SAMPLE_ANALYZER_DATA[type] || SAMPLE_ANALYZER_DATA.anemia;
+    resetAnalyzerUpload();
     currentExtractedData = JSON.parse(JSON.stringify(sample));
 
     // Create a mock File object so triggerFinalAIAnalysis succeeds
@@ -12135,3 +12172,48 @@ window.addEventListener('DOMContentLoaded', async () => {
         initMobileSwipeDeck();
     });
 })();
+
+function setupTableSearch() {
+    for (const table of document.querySelectorAll('table.results-table, table.ops-data-table')) {
+        const body = table.tBodies[0];
+        if (!body || table.dataset.searchReady) continue;
+        table.dataset.searchReady = 'true';
+        const bar = document.createElement('div');
+        bar.className = 'table-search';
+        bar.innerHTML = '<input type="search" placeholder="Search this table" autocomplete="off"><output></output><button type="button">Clear</button>';
+        const input = bar.querySelector('input');
+        const count = bar.querySelector('output');
+        const clear = bar.querySelector('button');
+        input.setAttribute('aria-label', 'Search table by ' + (table.tHead?.innerText || 'row').trim());
+        table.before(bar);
+
+        function filterRows() {
+            const terms = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+            let total = 0, shown = 0;
+            for (const row of body.rows) {
+                if (row.cells.length === 1 && row.cells[0].colSpan > 1) continue;
+                total++;
+                const values = Array.from(row.querySelectorAll('input, textarea'), field => field.value);
+                const text = [row.textContent, ...values].join(' ').toLowerCase();
+                const match = terms.every(term => text.includes(term));
+                row.classList.toggle('search-miss', !match);
+                if (match) shown++;
+            }
+            bar.hidden = !terms.length && total < 4;
+            clear.hidden = !input.value;
+            count.textContent = shown + ' of ' + total + ' rows';
+        }
+        input.addEventListener('input', filterRows);
+        clear.addEventListener('click', () => {
+            input.value = '';
+            filterRows();
+            input.focus();
+        });
+        // Clear old queries on refresh so new records are visible.
+        new MutationObserver(() => {
+            input.value = '';
+            filterRows();
+        }).observe(body, { childList: true });
+        filterRows();
+    }
+}
