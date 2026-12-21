@@ -227,6 +227,18 @@ def test_predictable_pin_fallback_removed_and_public_queue_anonymized():
         assert "Token #" in str(first.get("full_name", ""))
 
 
+def test_staff_login_outage_is_not_invalid_password(monkeypatch):
+    from disease_prediction.hospital_operations.supabase_client import SupabaseHospitalClient
+
+    def unavailable(*args):
+        raise ConnectionError("private database detail")
+
+    monkeypatch.setattr(SupabaseHospitalClient, "authenticate_staff", staticmethod(unavailable))
+    response = client.post("/api/operations/auth/login", json={"username": "test-outage", "password": "unused"})
+    assert response.status_code == 503
+    assert "private database detail" not in response.text
+
+
 def test_supabase_client_has_no_hardcoded_demo_password(monkeypatch):
     from hospital_operations import supabase_client as sc
 

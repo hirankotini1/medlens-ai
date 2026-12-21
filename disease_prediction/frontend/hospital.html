@@ -307,7 +307,7 @@
                     <span class="drawer-link-icon home-bg"><span class="material-symbols-outlined">home</span></span>
                     <div class="drawer-link-info">
                         <span class="drawer-link-title">Start Here (Home)</span>
-                        <span class="drawer-link-desc">Role shortcuts &amp; 1-click sign in</span>
+                        <span class="drawer-link-desc">One-click department demos</span>
                     </div>
                 </a>
                 <a href="javascript:void(0)" class="mobile-drawer-link featured"
@@ -426,15 +426,15 @@
                     <span class="material-symbols-outlined">stethoscope</span>
                     <span>Doctor Desk</span>
                 </button>
-                <button type="button" class="mobile-rail-chip" onclick="quickLaunchStaffRole('REC001', 'Staff@2026')">
+                <button type="button" class="mobile-rail-chip" onclick="quickLaunchStaffRole('REC001')">
                     <span class="material-symbols-outlined">how_to_reg</span>
                     <span>Front Desk</span>
                 </button>
-                <button type="button" class="mobile-rail-chip" onclick="quickLaunchStaffRole('LAB001', 'Staff@2026')">
+                <button type="button" class="mobile-rail-chip" onclick="quickLaunchStaffRole('LAB001')">
                     <span class="material-symbols-outlined">biotech</span>
                     <span>Lab Queue</span>
                 </button>
-                <button type="button" class="mobile-rail-chip" onclick="quickLaunchStaffRole('WARD001', 'Staff@2026')">
+                <button type="button" class="mobile-rail-chip" onclick="quickLaunchStaffRole('WARD001')">
                     <span class="material-symbols-outlined">hotel</span>
                     <span>Bed Map</span>
                 </button>
@@ -500,7 +500,7 @@
                         <span class="em-btn-label-full">Doctor Inbox</span>
                         <span class="em-btn-label-short">Doctor</span>
                     </a>
-                    <a href="javascript:void(0)" onclick="quickLaunchStaffRole('WARD001', 'Staff@2026')"
+                    <a href="javascript:void(0)" onclick="quickLaunchStaffRole('WARD001')"
                         class="emergency-btn-secondary" title="Open live ICU and ward bed board in 1 click">
                         <span class="material-symbols-outlined">hotel</span>
                         <span class="em-btn-label-full">Live Beds Map</span>
@@ -540,7 +540,7 @@
                             </button>
 
                             <button type="button" class="hosp-dept-card"
-                                onclick="quickLaunchStaffRole('REC001', 'Staff@2026')"
+                                onclick="quickLaunchStaffRole('REC001')"
                                 title="1-click open Front Desk Reception (REC001)">
                                 <div class="hosp-dept-icon rec"><span
                                         class="material-symbols-outlined">how_to_reg</span></div>
@@ -563,7 +563,7 @@
                             </button>
 
                             <button type="button" class="hosp-dept-card"
-                                onclick="quickLaunchStaffRole('WARD001', 'Staff@2026')"
+                                onclick="quickLaunchStaffRole('WARD001')"
                                 title="1-click open Ward & ICU Bed Availability Map (WARD001)">
                                 <div class="hosp-dept-icon ward"><span class="material-symbols-outlined">hotel</span>
                                 </div>
@@ -663,22 +663,22 @@
                                 </div>
                                 <div class="hospital-staff-role-grid">
                                     <button type="button" class="hospital-role-chip"
-                                        onclick="quickLaunchStaffRole('REC001', 'Staff@2026')">
+                                        onclick="quickLaunchStaffRole('REC001')">
                                         <strong>📋 Front Desk</strong>
                                         <span>REC001 &bull; Check-in &amp; beds</span>
                                     </button>
                                     <button type="button" class="hospital-role-chip"
-                                        onclick="quickLaunchStaffRole('LAB001', 'Staff@2026')">
+                                        onclick="quickLaunchStaffRole('LAB001')">
                                         <strong>🔬 Lab Tech</strong>
                                         <span>LAB001 &bull; Lab test queue</span>
                                     </button>
                                     <button type="button" class="hospital-role-chip"
-                                        onclick="quickLaunchStaffRole('WARD001', 'Staff@2026')">
+                                        onclick="quickLaunchStaffRole('WARD001')">
                                         <strong>🛏️ Ward Nurse</strong>
                                         <span>WARD001 &bull; Bed &amp; ICU map</span>
                                     </button>
                                     <button type="button" class="hospital-role-chip"
-                                        onclick="quickLaunchStaffRole('OPS001', 'Staff@2026')">
+                                        onclick="quickLaunchStaffRole('OPS001')">
                                         <strong>📊 Manager</strong>
                                         <span>OPS001 &bull; Billing &amp; summary</span>
                                     </button>
@@ -905,7 +905,7 @@
                             </ul>
                         </div>
                         <button type="button" class="task-cta-btn"
-                            onclick="quickLaunchStaffRole('WARD001', 'Staff@2026')">
+                            onclick="quickLaunchStaffRole('WARD001')">
                             <span>VIEW LIVE BED MAP</span> <span class="material-symbols-outlined">hotel</span>
                         </button>
                     </div>
@@ -962,7 +962,7 @@
                             </ul>
                         </div>
                         <button type="button" class="task-cta-btn"
-                            onclick="quickLaunchStaffRole('OPS001', 'Staff@2026')">
+                            onclick="quickLaunchStaffRole('OPS001')">
                             <span>OPEN BILLING &amp; REPORTS</span> <span
                                 class="material-symbols-outlined">receipt_long</span>
                         </button>
@@ -2826,7 +2826,7 @@
                 <h2 style="font-size: 1.35rem; font-weight: 900; color: #0f172a; margin: 0 0 6px 0;">Hospital Staff Sign
                     In</h2>
                 <p style="font-size: 0.85rem; color: #64748b; margin: 0 0 20px 0;">Sign in with your Staff ID or pick a
-                    1-click demo role below to explore that department's desk.</p>
+                    demo role below to practice with sample data.</p>
 
                 <form id="staff-login-form" onsubmit="event.preventDefault(); handleStaffLoginSubmit();"
                     style="text-align: left;">
@@ -2839,7 +2839,7 @@
                     <div class="form-group" style="margin-bottom: 16px;">
                         <label style="font-size: 0.8rem; font-weight: 700; color: #334155;">Password *</label>
                         <input type="password" id="staff-login-password" class="search-input"
-                            placeholder="Demo password: Staff@2026" required style="padding: 10px 14px;">
+                            placeholder="Enter your staff password" required style="padding: 10px 14px;">
                     </div>
                     <div id="staff-login-error"
                         style="display: none; padding: 10px; border-radius: 8px; background: #fee2e2; color: #991b1b; font-size: 0.84rem; font-weight: 700; margin-bottom: 14px;">
@@ -2855,7 +2855,7 @@
                 <div style="text-align: center; margin-top: 14px;">
                     <button type="button" id="staff-demo-toggle-btn" onclick="toggleStaffDemoAccounts()"
                         style="background: none; border: none; color: #0284c7; font-size: 0.8rem; font-weight: 700; cursor: pointer; text-decoration: underline; display: inline-flex; align-items: center; gap: 4px;">
-                        <span>⚡</span> <span>Show 1-Click Department Demo Logins</span>
+                        <span>⚡</span> <span>Hide Department Demos</span>
                     </button>
                 </div>
 
@@ -2864,37 +2864,37 @@
                     style="display: block; margin-top: 16px; border: 1.5px dashed #bae6fd; border-radius: 12px; padding: 14px; background: #f0f9ff; text-align: left;">
                     <div
                         style="font-size: 0.74rem; font-weight: 800; color: #0369a1; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px;">
-                        ⚡ Quick Department Sign-In (Click Any Role):
+                        ⚡ Try a department with sample data
                     </div>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
                         <button type="button" class="btn-secondary"
                             style="font-size: 0.78rem; padding: 8px 10px; justify-content: flex-start;"
-                            onclick="fillStaffDemo('REC001', 'Staff@2026')">
+                            onclick="fillStaffDemo('REC001')">
                             <span>📋</span> <strong>Front Desk</strong> &bull; Check-in
                         </button>
                         <button type="button" class="btn-secondary"
                             style="font-size: 0.78rem; padding: 8px 10px; justify-content: flex-start;"
-                            onclick="fillStaffDemo('LAB001', 'Staff@2026')">
+                            onclick="fillStaffDemo('LAB001')">
                             <span>🔬</span> <strong>Lab Staff</strong> &bull; Test Queue
                         </button>
                         <button type="button" class="btn-secondary"
                             style="font-size: 0.78rem; padding: 8px 10px; justify-content: flex-start;"
-                            onclick="fillStaffDemo('WARD001', 'Staff@2026')">
+                            onclick="fillStaffDemo('WARD001')">
                             <span>🛏️</span> <strong>Ward Nurse</strong> &bull; Bed Map
                         </button>
                         <button type="button" class="btn-secondary"
                             style="font-size: 0.78rem; padding: 8px 10px; justify-content: flex-start;"
-                            onclick="fillStaffDemo('OPS001', 'Staff@2026')">
+                            onclick="fillStaffDemo('OPS001')">
                             <span>📊</span> <strong>Hospital Admin</strong> &bull; All
                         </button>
                         <button type="button" class="btn-secondary"
                             style="font-size: 0.78rem; padding: 8px 10px; justify-content: flex-start;"
-                            onclick="fillStaffDemo('admin', 'admin123')">
+                            onclick="fillStaffDemo('admin')">
                             <span>👑</span> <strong>Chief Admin</strong>
                         </button>
                         <button type="button" class="btn-secondary"
                             style="font-size: 0.78rem; padding: 8px 10px; justify-content: flex-start;"
-                            onclick="fillStaffDemo('dr_rajesh', 'doctor123')">
+                            onclick="fillStaffDemo('dr_rajesh')">
                             <span>🩺</span> <strong>Dr. Rajesh</strong>
                         </button>
                     </div>
@@ -2903,6 +2903,27 @@
 
 
 
+
+            <style>
+                #staff-demo-desk { width:min(92vw,440px); max-height:88dvh; box-sizing:border-box; padding:20px; border:0; border-radius:20px; background:white; color:#0f2945; box-shadow:0 18px 65px #06274c40; }
+                #staff-demo-desk::backdrop { background:#081f3d91; }
+                #staff-demo-desk h2 { margin:8px 0; font-size:1.45rem; }
+                #staff-demo-desk p { font-size:.88rem; line-height:1.5; margin:6px 0 18px; color:#4c6279; }
+                #staff-demo-desk button { min-height:44px; padding:8px 12px; border:0; border-radius:10px; background:#e0f2fe; color:#075985; font:inherit; font-weight:700; cursor:pointer; }
+                #staff-demo-tasks > div { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:.875rem; padding:12px 0; border-bottom:1px solid #dbeafe; }
+                #staff-demo-desk #staff-demo-signin { width:100%; color:white; background:#0369a1; }
+                #staff-demo-desk button:hover { text-decoration:underline; }
+            </style>
+            <dialog id="staff-demo-desk" aria-labelledby="staff-demo-title">
+                <form method="dialog" style="float:right"><button autofocus>Close</button></form>
+                <strong style="color:#0369a1;font-size:.78rem">DEPARTMENT DEMO</strong>
+                <h2 id="staff-demo-title"></h2>
+                <p>Try these tasks with sample data. Changes reset when you leave.</p>
+                <strong id="staff-demo-heading"></strong>
+                <div id="staff-demo-tasks"></div>
+                <p id="staff-demo-progress" role="status"></p>
+                <button type="button" id="staff-demo-signin"></button>
+            </dialog>
 
             <div id="staff-active-dashboard" style="display: none;">
 
@@ -4320,7 +4341,7 @@
                                 </p>
                             </div>
                             <button type="button" class="btn-primary"
-                                onclick="closeHelpCenterModal(); quickLaunchStaffRole('REC001', 'Staff@2026');"
+                                onclick="closeHelpCenterModal(); quickLaunchStaffRole('REC001');"
                                 style="width: 100%; justify-content: center; font-size: 0.8rem; padding: 8px 12px; font-weight: 700;">
                                 Open Front Desk &rarr;
                             </button>
@@ -4343,7 +4364,7 @@
                                 </p>
                             </div>
                             <button type="button" class="btn-primary"
-                                onclick="closeHelpCenterModal(); quickLaunchStaffRole('LAB001', 'Staff@2026');"
+                                onclick="closeHelpCenterModal(); quickLaunchStaffRole('LAB001');"
                                 style="width: 100%; justify-content: center; font-size: 0.8rem; padding: 8px 12px; font-weight: 700;">
                                 Open Lab Queue &rarr;
                             </button>
@@ -4367,7 +4388,7 @@
                                 </p>
                             </div>
                             <button type="button" class="btn-primary"
-                                onclick="closeHelpCenterModal(); quickLaunchStaffRole('WARD001', 'Staff@2026');"
+                                onclick="closeHelpCenterModal(); quickLaunchStaffRole('WARD001');"
                                 style="width: 100%; justify-content: center; font-size: 0.8rem; padding: 8px 12px; font-weight: 700;">
                                 Open Bed Map &rarr;
                             </button>
@@ -4414,7 +4435,7 @@
                                 </p>
                             </div>
                             <button type="button" class="btn-primary"
-                                onclick="closeHelpCenterModal(); quickLaunchStaffRole('OPS001', 'Staff@2026');"
+                                onclick="closeHelpCenterModal(); quickLaunchStaffRole('OPS001');"
                                 style="width: 100%; justify-content: center; font-size: 0.8rem; padding: 8px 12px; font-weight: 700;">
                                 Open Manager View &rarr;
                             </button>
@@ -6343,7 +6364,7 @@
         <span class="floating-help-text">Quick Guide</span>
     </div>
 
-    <script src="app.js?v=20261221_7"></script>
+    <script src="app.js?v=20261221_8"></script>
     <script src="case_taking.js?v=20260920_v1"></script>
 </body>
 

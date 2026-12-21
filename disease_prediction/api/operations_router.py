@@ -381,25 +381,23 @@ def staff_login (req :StaffLoginRequest ,request :Request ):
                     headers ={"Retry-After":str (retry_after )}
                 )
 
-    staff =SupabaseHospitalClient .authenticate_staff (req .username ,req .password )
-    if not staff :
-        try :
-            try :
-                from disease_prediction .api import database as db 
-            except ImportError :
-                import database as db 
-            local_user =db .authenticate_user (req .username .strip (),req .password )
-            if local_user :
-                staff ={
-                "staff_id":f"STAFF-{local_user ['username'].upper ()}",
-                "name":local_user .get ("full_name")or local_user ["username"],
-                "username":local_user ["username"],
-                "role":sec .normalize_role (local_user .get ("role","receptionist")),
-                "department":"Hospital Operations",
-                "hospital_id":local_user .get ("hospital_id","HOSP-DEFAULT"),
+    try:
+        staff = SupabaseHospitalClient.authenticate_staff(req.username, req.password)
+        if not staff:
+            from disease_prediction.api import database as db
+            local_user = db.authenticate_user(req.username.strip(), req.password)
+            if local_user:
+                staff = {
+                    "staff_id": f"STAFF-{local_user['username'].upper()}",
+                    "name": local_user.get("full_name") or local_user["username"],
+                    "username": local_user["username"],
+                    "role": sec.normalize_role(local_user.get("role", "receptionist")),
+                    "department": "Hospital Operations",
+                    "hospital_id": local_user.get("hospital_id", "HOSP-DEFAULT"),
                 }
-        except Exception :
-            staff =None 
+    except Exception as exc:
+        logger.warning("Staff sign-in unavailable (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Staff sign-in is temporarily unavailable. Please try again later.") from None
     if not staff :
         if login_limiter :
             is_locked_ip ,lock_ip_time =login_limiter .record_failure (ip_key )

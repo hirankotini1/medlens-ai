@@ -66,28 +66,22 @@ class SupabaseHospitalClient :
     @classmethod 
     def authenticate_staff (cls ,username :str ,password :str )->Optional [Dict [str ,Any ]]:
         """Authenticates a staff user strictly via stored password hash (no hardcoded demo backdoors)."""
-        if not cls.is_configured():
+        from disease_prediction.api.postgres import test_sqlite
+        if not cls.is_configured() or test_sqlite():
             return None
-        try :
-            conn =cls .get_connection ()
-            cur =conn .cursor (cursor_factory =RealDictCursor )
-            u_clean = username.strip().lower()
-
-            cur .execute ("""
-            SELECT staff_id, name, username, role, department, status, created_at, password_hash
-            FROM staff_users
-            WHERE (LOWER(username) = %s OR LOWER(staff_id) = %s) AND status = 'Active';
-            """,(u_clean, u_clean))
-            staff =cur .fetchone ()
-            conn .close ()
-            
-            if staff and _verify_staff_password(password, staff.get('password_hash')):
-                staff_dict = dict(staff)
-                staff_dict.pop('password_hash', None)
-                return staff_dict
-            return None 
-        except Exception :
-            return None 
+        key = username.strip().lower()
+        with closing(cls.get_connection()) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("""
+                SELECT staff_id, name, username, role, department, status, created_at, password_hash
+                FROM staff_users
+                WHERE (LOWER(username) = %s OR LOWER(staff_id) = %s) AND status = 'Active'
+            """, (key, key))
+            staff = cur.fetchone()
+        if staff and _verify_staff_password(password, staff.get("password_hash")):
+            profile = dict(staff)
+            profile.pop("password_hash", None)
+            return profile
+        return None
 
     @classmethod 
     def get_staff_by_id (cls ,staff_id :str )->Optional [Dict [str ,Any ]]:

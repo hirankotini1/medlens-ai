@@ -584,8 +584,8 @@ function toggleStaffDemoAccounts() {
     container.style.display = isHidden ? 'block' : 'none';
     if (btn) {
         btn.innerHTML = isHidden
-            ? '<span>🙈</span> <span>Hide Evaluator Demo Roles</span>'
-            : '<span>🎭</span> <span>Show Evaluator Demo Roles</span>';
+            ? '<span>🙈</span> <span>Hide Department Demos</span>'
+            : '<span>🎭</span> <span>Show Department Demos</span>';
     }
 }
 
@@ -2439,11 +2439,9 @@ async function handleHeroDoctorLogin() {
 }
 window.handleHeroDoctorLogin = handleHeroDoctorLogin;
 
-function quickLaunchStaffRole(username, password) {
+function quickLaunchStaffRole(username) {
     switchView('operations');
-    if (typeof fillStaffDemo === 'function') {
-        fillStaffDemo(username, password || '');
-    }
+    fillStaffDemo(username);
 }
 window.quickLaunchStaffRole = quickLaunchStaffRole;
 
@@ -8249,12 +8247,86 @@ async function handleStaffLoginSubmit() {
     }
 }
 
-function fillStaffDemo(username, password) {
-    const idInput = document.getElementById('staff-login-id');
-    const passInput = document.getElementById('staff-login-password');
-    if (idInput) idInput.value = username;
-    if (passInput) passInput.value = password;
-    handleStaffLoginSubmit();
+// Department demos never create a staff session or request live records.
+const staffDemoDesks = {
+    REC001: ['Front Desk', 'Check-in queue', [
+        ['A-01 · General Medicine', 'Check in', 'Checked in'],
+        ['A-02 · Cardiology', 'Call next', 'Called'],
+        ['A-03 · Pediatrics', 'Check in', 'Checked in']
+    ]],
+    LAB001: ['Lab Staff', 'Test queue', [
+        ['LAB-01 · Blood count', 'Collect', 'Collected'],
+        ['LAB-02 · Lipid panel', 'Start test', 'In progress'],
+        ['LAB-03 · Glucose', 'Send for review', 'In review']
+    ]],
+    WARD001: ['Ward Nurse', 'Bed map', [
+        ['A-01 · Available', 'Reserve', 'Reserved'],
+        ['A-02 · Cleaning', 'Mark ready', 'Available'],
+        ['B-01 · Available', 'Reserve', 'Reserved']
+    ]],
+    OPS001: ['Hospital Admin', 'Department requests', [
+        ['Front desk · Extra counter', 'Approve', 'Approved'],
+        ['Lab · Supply request', 'Approve', 'Approved'],
+        ['Ward · Bed inspection', 'Schedule', 'Scheduled']
+    ]],
+    admin: ['Chief Admin', 'Administration', [
+        ['Staff · Access review', 'Review', 'Reviewed'],
+        ['Operations · Weekly report', 'Approve', 'Approved'],
+        ['Billing · Audit request', 'Assign', 'Assigned']
+    ]],
+    dr_rajesh: ['Dr. Rajesh', 'Consultations', [
+        ['A-01 · New visit', 'Call patient', 'Called'],
+        ['A-02 · Follow-up', 'Start visit', 'In consultation'],
+        ['A-03 · Report review', 'Review', 'Reviewed']
+    ]]
+};
+
+function fillStaffDemo(username) {
+    if (!Object.prototype.hasOwnProperty.call(staffDemoDesks, username)) return;
+    const dialog = document.getElementById('staff-demo-desk');
+    if (!dialog) return;
+    const [role, heading, tasks] = staffDemoDesks[username];
+    const error = document.getElementById('staff-login-error');
+    error.textContent = '';
+    error.style.display = 'none';
+    document.getElementById('staff-login-password').value = '';
+    document.getElementById('staff-demo-title').textContent = role;
+    document.getElementById('staff-demo-heading').textContent = heading;
+    const list = document.getElementById('staff-demo-tasks');
+    list.replaceChildren();
+    const completed = new Set();
+    const updateProgress = () => {
+        document.getElementById('staff-demo-progress').textContent =
+            `${completed.size} of ${tasks.length} actions complete`;
+    };
+    updateProgress();
+    tasks.forEach(([label, action, result], index) => {
+        const row = document.createElement('div');
+        const text = document.createElement('span');
+        const button = document.createElement('button');
+        button.type = 'button';
+        text.textContent = label;
+        button.textContent = action;
+        button.onclick = () => {
+            if (completed.has(index)) completed.delete(index);
+            else completed.add(index);
+            const done = completed.has(index);
+            text.textContent = done ? label.split(' · ')[0] + ' · ' + result : label;
+            button.textContent = done ? 'Undo' : action;
+            updateProgress();
+        };
+        row.append(text, button);
+        list.append(row);
+    });
+    const signIn = document.getElementById('staff-demo-signin');
+    signIn.hidden = Boolean(staffAuth.token);
+    signIn.textContent = 'Sign in as ' + username;
+    signIn.onclick = () => {
+        dialog.close();
+        document.getElementById('staff-login-id').value = username;
+        document.getElementById('staff-login-password').focus();
+    };
+    if (!dialog.open) dialog.showModal();
 }
 
 function handleStaffLogout() {
@@ -8302,7 +8374,7 @@ function applyStaffSessionUI() {
     if (metaEl) metaEl.textContent = `${staffAuth.staffId} • ${staffAuth.department || 'Clinical Operations'}`;
 
     const nRole = (staffAuth.role || '').toUpperCase().replace(/[\s-]+/g, '_');
-    const isOpsManager = (nRole === 'OPERATIONS_MANAGER' || nRole === 'ADMINISTRATOR' || nRole === 'ADMIN' || nRole === 'DOCTOR' || nRole.includes('DIRECTOR') || nRole.includes('OPERATIONS'));
+    const isOpsManager = (['HOSPITAL_ADMIN', 'SUPER_ADMIN', 'OPERATIONS_MANAGER'].includes(nRole) || nRole === 'ADMINISTRATOR' || nRole === 'ADMIN' || nRole === 'DOCTOR' || nRole.includes('DIRECTOR') || nRole.includes('OPERATIONS'));
 
     // Configure role-based tab pill visibility strictly
     const pillRecep = document.getElementById('pill-role-receptionist');
@@ -8354,7 +8426,7 @@ function applyStaffSessionUI() {
 
 function switchStaffRole(role) {
     const nRole = (staffAuth.role || '').toUpperCase().replace(/[\s-]+/g, '_');
-    const isOpsManager = (nRole === 'OPERATIONS_MANAGER' || nRole === 'ADMINISTRATOR' || nRole === 'ADMIN' || nRole === 'DOCTOR' || nRole.includes('DIRECTOR') || nRole.includes('OPERATIONS'));
+    const isOpsManager = (['HOSPITAL_ADMIN', 'SUPER_ADMIN', 'OPERATIONS_MANAGER'].includes(nRole) || nRole === 'ADMINISTRATOR' || nRole === 'ADMIN' || nRole === 'DOCTOR' || nRole.includes('DIRECTOR') || nRole.includes('OPERATIONS'));
 
     // Strict Domain Isolation: Only Operations Manager can switch to other domains
     let effectiveRole = role;
