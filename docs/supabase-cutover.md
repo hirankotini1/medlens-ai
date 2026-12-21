@@ -2,6 +2,17 @@
 
 This branch requires a migrated schema. Startup checks the migration manifest. Both portals use the backend. Keep all database credentials server-side. SQLite is used for the migration source and isolated unit tests. Portal session settings, sample data and analytics input files are separate from database records.
 
+## Render startup configuration
+
+Do not replace an instance holding the only copy of hosted SQLite data. Back up and reconcile that database before deploying this branch. An environment change can trigger a deploy. The staging snapshot is not a production copy.
+
+After reconciliation, set `MEDLENS_SCHEMA` to the verified destination schema in the backend service's Environment settings. Supply one connection configuration there.
+
+- Set `SUPABASE_DB_URL` to the Supabase PostgreSQL connection URI, including the pooler port and percent-encoded password. An HTTPS API URL or API key cannot connect to PostgreSQL.
+- Alternatively set `SUPABASE_DB_HOST`, `SUPABASE_DB_USER` and `SUPABASE_DB_PASSWORD` together. These take precedence over any URI. Separate settings default to port 6543 and database postgres. Override with `SUPABASE_DB_PORT` and `SUPABASE_DB_NAME` when needed.
+
+If neither configuration is complete, the application checks `DATABASE_URL` then `POSTGRES_URL` for a Supabase URI. Keep credentials out of source control and frontend settings. Startup still requires the migration manifest and never falls back to an empty SQLite database.
+
 ## Staging on 21 December 2026
 
 The private Supabase schema `medlens_stage_20261221` contains a verified copy of 38 local SQLite tables and 8 Supabase public tables, totaling 2,363 source rows before reconciliation. Original source stores were left in place. The pre-migration observations are in [the audit](storage-audit.md). The hosted SQLite file has not been compared. Staging is a snapshot with no replication. Keep real users on the original deployment until cutover.

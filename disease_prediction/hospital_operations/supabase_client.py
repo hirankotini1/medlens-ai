@@ -2,26 +2,17 @@
 Supabase PostgreSQL Client & ERP Hospital Operations Service
 Manages 3-tier hospital beds (General, AC, Premium), patient admissions, staff authentication, and laboratory workflows.
 """
-import os 
 import hmac
 import hashlib 
 import secrets
 from contextlib import closing
 from psycopg2.extras import Json
-import psycopg2 
 from psycopg2 .extras import RealDictCursor 
 from typing import List ,Dict ,Any ,Optional 
 from datetime import datetime 
 
 
-from dotenv import load_dotenv
-load_dotenv()
-
-SUPABASE_HOST = os.getenv("SUPABASE_DB_HOST", "").strip()
-SUPABASE_PORT = int(os.getenv("SUPABASE_DB_PORT", "6543") or "6543")
-SUPABASE_USER = os.getenv("SUPABASE_DB_USER", "").strip()
-SUPABASE_PASSWORD = os.getenv("SUPABASE_DB_PASSWORD", "").strip()
-SUPABASE_DBNAME = os.getenv("SUPABASE_DB_NAME", "postgres").strip()
+from disease_prediction.api.postgres import DatabaseConfigError, connection_options
 
 
 def _hash_password (pw :str )->str :
@@ -52,12 +43,14 @@ class SupabaseHospitalClient :
 
     @staticmethod
     def is_configured() -> bool:
-        return bool(SUPABASE_HOST and SUPABASE_USER and SUPABASE_PASSWORD)
+        try:
+            connection_options()
+        except DatabaseConfigError:
+            return False
+        return True
 
-    @staticmethod 
-    def get_connection ():
-        if not (SUPABASE_HOST and SUPABASE_USER and SUPABASE_PASSWORD):
-            raise RuntimeError("Supabase database environment variables are not configured.")
+    @staticmethod
+    def get_connection():
         from disease_prediction.api.postgres import erp_connection, test_sqlite
         if test_sqlite():
             raise RuntimeError("Live Supabase disabled during SQLite tests")
