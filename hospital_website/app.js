@@ -742,7 +742,7 @@ function switchView(viewName) {
     const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
     if (portalMode === 'patient' && (viewName === 'admin' || viewName === 'operations')) {
         const hospitalBase = window.__HOSPITAL_PORTAL_URL__ || '/hospital';
-        window.location.href = hospitalBase + '?view=' + encodeURIComponent(viewName);
+        promptHospitalPortalAccess(hospitalBase + '?view=' + encodeURIComponent(viewName));
         return;
     }
     if (portalMode === 'hospital' && (viewName === 'patient' || viewName === 'voice-case-taking' || viewName === 'case-taking')) {
@@ -11437,24 +11437,30 @@ window.shareAppointmentWhatsApp = shareAppointmentWhatsApp;
 // ==============================================================================
 // HOSPITAL PORTAL PASSWORD-ONLY AUTHENTICATION GATE (ULTRA-FAST & CROSS-ORIGIN)
 // ==============================================================================
-function consumeHospitalGateFragment() {
+// Only the navigation following a password submission may skip the prompt.
+const hospitalTransferKey = 'avenqra_hospital_transfer';
+function takeHospitalTransfer() {
+    const hospital = window.AVENQRA_PORTAL_MODE === 'hospital';
+    let pending;
     try {
-        const h = window.location.hash || '';
-        const match = h.match(/gate_token=([^&]+)/);
-        if (match && match[1]) {
-            const tok = decodeURIComponent(match[1]);
-            sessionStorage.setItem('avenqra_hosp_gate_token', tok);
-            sessionStorage.setItem('avenqra_hosp_gate_ts', String(Date.now()));
-            if (window.history && window.history.replaceState) {
-                window.history.replaceState(null, '', window.location.pathname + window.location.search);
-            }
-            return tok;
-        }
-    } catch (e) { }
+        sessionStorage.removeItem('avenqra_hosp_gate_token');
+        sessionStorage.removeItem('avenqra_hosp_gate_ts');
+        pending = sessionStorage.getItem(hospitalTransferKey);
+        sessionStorage.removeItem(hospitalTransferKey);
+    } catch { /* Storage may be disabled. */ }
+    if (!hospital) return '';
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    if (fragment.has('gate_token')) {
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+        return fragment.get('gate_token');
+    }
+    try {
+        const transfer = JSON.parse(pending);
+        if (transfer && transfer.expires > Date.now()) return transfer.token;
+    } catch { /* Require a password if the handoff is malformed. */ }
     return '';
 }
-// Consume immediately so downstream view routers never mistake #gate_token=... for a tab hash
-consumeHospitalGateFragment();
+let hospitalTransfer = takeHospitalTransfer();
 
 function resolveHospitalPortalUrl(targetUrl) {
     const dest = targetUrl || '/hospital';
@@ -11466,54 +11472,15 @@ function resolveHospitalPortalUrl(targetUrl) {
 }
 
 function buildPortalRedirectUrl(destUrl, token) {
-    const resolved = resolveHospitalPortalUrl(destUrl);
-    try {
-        const target = new URL(resolved, window.location.href);
-        // Pass signed gate token in URL hash across origins (e.g., :8001 -> :8002 or Render static sites)
-        if (token && target.origin !== window.location.origin) {
-            target.hash = 'gate_token=' + encodeURIComponent(token);
-        }
-        return target.toString();
-    } catch (e) {
-        return resolved;
+    const target = new URL(resolveHospitalPortalUrl(destUrl), window.location.href);
+    if (target.origin === window.location.origin) {
+        try {
+            sessionStorage.setItem(hospitalTransferKey, JSON.stringify({ token, expires: Date.now() + 30000 }));
+            return target.href;
+        } catch { /* Use the fragment when storage is disabled. */ }
     }
-}
-
-function getHospitalGateToken() {
-    try {
-        return sessionStorage.getItem('avenqra_hosp_gate_token') || '';
-    } catch (e) {
-        return '';
-    }
-}
-
-function setHospitalGateToken(token) {
-    try {
-        if (token) {
-            sessionStorage.setItem('avenqra_hosp_gate_token', token);
-            sessionStorage.setItem('avenqra_hosp_gate_ts', String(Date.now()));
-        } else {
-            sessionStorage.removeItem('avenqra_hosp_gate_token');
-            sessionStorage.removeItem('avenqra_hosp_gate_ts');
-        }
-    } catch (e) { }
-}
-
-function isGateTokenLocallyValid(token) {
-    try {
-        if (!token || token.indexOf('.') === -1) return false;
-        const hex = token.split('.')[0];
-        if (!hex || hex.length % 2 !== 0) return false;
-        let jsonStr = '';
-        for (let i = 0; i < hex.length; i += 2) {
-            jsonStr += String.fromCharCode(parseInt(hex.substr(i, 2), 16));
-        }
-        const payload = JSON.parse(jsonStr);
-        if (!payload || payload.scope !== 'hospital_portal') return false;
-        return Number(payload.exp || 0) > Math.floor(Date.now() / 1000) + 15;
-    } catch (e) {
-        return false;
-    }
+    target.hash = 'gate_token=' + encodeURIComponent(token);
+    return target.href;
 }
 
 function prefetchHospitalPortal(destUrl) {
@@ -11535,6 +11502,8 @@ function ensureGatePerfStyles() {
     st.textContent = `
         @keyframes avenqraGateFadeIn { from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.98); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
         @keyframes avenqraGateShake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+        body.hospital-page-locked > :not(#hospital-gate-modal) { visibility: hidden !important; }
+        body.hospital-page-locked #hospital-gate-modal { background: #0f2744 !important; }
         #hospital-gate-card { will-change: transform, opacity; contain: layout style; animation: avenqraGateFadeIn 0.14s cubic-bezier(0.16, 1, 0.3, 1); }
         #hospital-gate-card.gate-shake { animation: avenqraGateShake 0.28s ease; }
         body.avenqra-modal-open .hero-3d-canvas,
@@ -11544,6 +11513,23 @@ function ensureGatePerfStyles() {
 }
 
 function closeHospitalGateModal() {
+    gateAttempt++;
+    const input = document.getElementById('hosp-gate-password');
+    if (input) {
+        input.value = '';
+        input.type = 'password';
+    }
+    const toggle = document.getElementById('hosp-gate-toggle-vis');
+    toggle?.setAttribute('aria-pressed', 'false');
+    toggle?.setAttribute('aria-label', 'Show password');
+    const icon = document.getElementById('hosp-gate-toggle-icon');
+    if (icon) icon.textContent = 'visibility';
+    document.body.classList.remove('hospital-page-locked');
+    const submit = document.getElementById('hosp-gate-submit-btn');
+    if (submit && submit.dataset.original) {
+        submit.disabled = false;
+        submit.innerHTML = submit.dataset.original;
+    }
     const modal = document.getElementById('hospital-gate-modal');
     if (modal) modal.style.display = 'none';
     window.__avenqraModalOpen = false;
@@ -11657,7 +11643,7 @@ function ensureHospitalGateModal(onCancelReturnHome) {
             if (window._hospitalGateRedirectMode) {
                 closeHospitalGateModal();
             } else {
-                window.location.href = '/';
+                window.location.href = window.__PATIENT_PORTAL_URL__ || '/';
             }
         };
     }
@@ -11667,35 +11653,11 @@ function ensureHospitalGateModal(onCancelReturnHome) {
 window._hospitalGateTargetUrl = '/hospital';
 window._hospitalGateRedirectMode = false;
 
-async function promptHospitalPortalAccess(targetUrl) {
+let gateAttempt = 0;
+function promptHospitalPortalAccess(targetUrl) {
     const dest = resolveHospitalPortalUrl(targetUrl);
     prefetchHospitalPortal(dest);
-
-    const existingTok = getHospitalGateToken();
-    if (existingTok && isGateTokenLocallyValid(existingTok)) {
-        // Optimistic fast-path: verify in max 900ms, otherwise immediately show modal without 2.5s stall
-        try {
-            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const timer = ctrl ? setTimeout(() => ctrl.abort(), 900) : null;
-            const stRes = await fetch(
-                apiUrl('/api/hospital/portal-status?token=' + encodeURIComponent(existingTok)),
-                Object.assign({ credentials: 'include' }, ctrl ? { signal: ctrl.signal } : {})
-            );
-            if (timer) clearTimeout(timer);
-            if (stRes.ok) {
-                const stData = await stRes.json();
-                if (stData.unlocked) {
-                    window.location.href = buildPortalRedirectUrl(dest, existingTok);
-                    return;
-                }
-            }
-            setHospitalGateToken('');
-        } catch (e) { }
-    } else if (existingTok) {
-        setHospitalGateToken('');
-    }
-
-    // Open modal synchronously in <1ms so user never experiences a click delay
+    gateAttempt++;
     window._hospitalGateTargetUrl = dest;
     window._hospitalGateRedirectMode = true;
     window.__avenqraModalOpen = true;
@@ -11737,7 +11699,10 @@ async function submitHospitalPortalGate() {
         return;
     }
 
+    if (submitBtn?.disabled) return;
+    const attempt = ++gateAttempt;
     const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+    if (submitBtn) submitBtn.dataset.original = origBtnHtml;
     if (submitBtn) {
         submitBtn.disabled = true;
         submitBtn.innerHTML = '<span class="material-symbols-outlined" style="font-size:18px;">hourglass_top</span> Verifying...';
@@ -11757,6 +11722,7 @@ async function submitHospitalPortalGate() {
         });
         if (reqTimer) clearTimeout(reqTimer);
         const data = await res.json().catch(() => ({}));
+        if (attempt !== gateAttempt) return;
         if (!res.ok) {
             if (errEl) {
                 errEl.textContent = data.detail || 'Incorrect password. Please try again.';
@@ -11774,8 +11740,9 @@ async function submitHospitalPortalGate() {
             return;
         }
 
-        const tok = data.access_token || 'unlocked';
-        setHospitalGateToken(tok);
+        const tok = data.access_token;
+        if (!tok) throw new Error('Missing portal token');
+        passEl.value = '';
         if (errEl) errEl.style.display = 'none';
 
         if (window._hospitalGateRedirectMode) {
@@ -11789,6 +11756,7 @@ async function submitHospitalPortalGate() {
         }
     } catch (e) {
         if (reqTimer) clearTimeout(reqTimer);
+        if (attempt !== gateAttempt) return;
         if (errEl) {
             const isAbort = e && e.name === 'AbortError';
             errEl.textContent = isAbort
@@ -11797,7 +11765,7 @@ async function submitHospitalPortalGate() {
             errEl.style.display = 'block';
         }
     } finally {
-        if (!navigating && submitBtn) {
+        if (attempt === gateAttempt && !navigating && submitBtn) {
             submitBtn.disabled = false;
             submitBtn.innerHTML = origBtnHtml;
         }
@@ -11805,49 +11773,8 @@ async function submitHospitalPortalGate() {
 }
 window.submitHospitalPortalGate = submitHospitalPortalGate;
 
-// Also protect direct URL visits to /hospital (or standalone hospital_website) with password-only lock
-window.addEventListener('DOMContentLoaded', async () => {
-    const portalMode = window.AVENQRA_PORTAL_MODE || 'unified';
-    if (portalMode !== 'hospital') return;
-
-    const existingTok = getHospitalGateToken();
-    const recentTs = Number(sessionStorage.getItem('avenqra_hosp_gate_ts') || 0);
-    const justUnlockedLocally = existingTok && isGateTokenLocallyValid(existingTok) && (Date.now() - recentTs < 15000);
-
-    // If just unlocked milliseconds ago during redirect from Patient Portal, verify asynchronously
-    // without blocking page render or flashing the modal a second time.
-    if (justUnlockedLocally) {
-        fetch(apiUrl('/api/hospital/portal-status?token=' + encodeURIComponent(existingTok)), { credentials: 'include' })
-            .then(r => (r.ok ? r.json() : null))
-            .then(d => {
-                if (d && d.unlocked === false) {
-                    setHospitalGateToken('');
-                    window._hospitalGateRedirectMode = false;
-                    window.__avenqraModalOpen = true;
-                    document.body.classList.add('avenqra-modal-open');
-                    const m = ensureHospitalGateModal(true);
-                    m.style.display = 'flex';
-                    document.body.style.overflow = 'hidden';
-                }
-            })
-            .catch(() => { });
-        return;
-    }
-
-    try {
-        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;
-        const url = apiUrl('/api/hospital/portal-status' + (existingTok ? '?token=' + encodeURIComponent(existingTok) : ''));
-        const res = await fetch(url, Object.assign({ credentials: 'include' }, ctrl ? { signal: ctrl.signal } : {}));
-        if (timer) clearTimeout(timer);
-        if (res.ok) {
-            const data = await res.json();
-            if (data.unlocked) return;
-        }
-    } catch (e) {
-        if (existingTok && isGateTokenLocallyValid(existingTok)) return;
-    }
-
+function lockHospitalPage() {
+    document.body.classList.add('hospital-page-locked');
     window._hospitalGateRedirectMode = false;
     window.__avenqraModalOpen = true;
     document.body.classList.add('avenqra-modal-open');
@@ -11860,6 +11787,47 @@ window.addEventListener('DOMContentLoaded', async () => {
         const passEl = document.getElementById('hosp-gate-password');
         if (passEl) passEl.focus({ preventScroll: true });
     });
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+    if (window.AVENQRA_PORTAL_MODE !== 'hospital') return;
+    const token = hospitalTransfer;
+    hospitalTransfer = '';
+    if (!token) return lockHospitalPage();
+
+    const attempt = ++gateAttempt;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    document.body.inert = true;
+    document.body.style.visibility = 'hidden';
+    try {
+        const response = await fetch(apiUrl('/api/hospital/portal-status'), {
+            headers: { 'X-Hospital-Gate-Token': token },
+            credentials: 'omit', cache: 'no-store', signal: controller.signal
+        });
+        if (response.ok && (await response.json()).unlocked === true) return;
+    } catch { /* Re-prompt if verification fails. */ }
+    finally {
+        clearTimeout(timer);
+        document.body.inert = false;
+        document.body.style.visibility = '';
+    }
+    if (attempt === gateAttempt) lockHospitalPage();
+});
+
+// Back/Forward can restore an already unlocked page or a disabled submit button.
+window.addEventListener('pagehide', () => {
+    if (document.getElementById('hospital-gate-modal')) closeHospitalGateModal();
+    if (window.AVENQRA_PORTAL_MODE === 'hospital') {
+        gateAttempt++;
+        document.body.style.visibility = 'hidden';
+    }
+});
+window.addEventListener('pageshow', event => {
+    if (!event.persisted || window.AVENQRA_PORTAL_MODE !== 'hospital') return;
+    document.body.inert = false;
+    lockHospitalPage();
+    document.body.style.visibility = '';
 });
 
 // ==============================================================================
