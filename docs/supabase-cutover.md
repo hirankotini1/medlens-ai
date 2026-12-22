@@ -13,6 +13,14 @@ After reconciliation, set `MEDLENS_SCHEMA` to the verified destination schema in
 
 If neither configuration is complete, the application checks `DATABASE_URL` then `POSTGRES_URL` for a Supabase URI. Keep credentials out of source control and frontend settings. Startup still requires the migration manifest and never falls back to an empty SQLite database.
 
+### Checking the original Render web service
+
+A Git push does not copy local environment variables. The original dashboard-managed service runs `uvicorn disease_prediction.api.main:app --host 0.0.0.0 --port $PORT`. Keep that entry point. Use `pip install -r requirements.txt` from the repository root and set the health check path to `/readyz` at cutover. This checks database access without loading ML models. The preview has its own service, database login and entry point.
+
+Configure Render environment variables or a Render secret file named `medlens.env` that the runtime reads from `/etc/secrets/medlens.env`. Dashboard variables take precedence. Use a dedicated production role, a verified production schema and separate strong values for `JWT_SECRET_KEY`, `PATHOLOGY_SECRET_KEY` and `HOSPITAL_PORTAL_PASSWORD`. Set `AVENQRA_ENV=production`, `AVENQRA_SEED_DEMO=false` and `SMS_GATEWAY_ENABLED=false` until reconciliation is complete. Never commit the secret file.
+
+With the intended database settings loaded in a trusted environment, run `python -m disease_prediction.api.postgres` from the repository root. This read-only check verifies the database connection, schema, migration markers and key tables. It does not verify a backup, prove source row parity or grant write access. Do not deploy the original service until the hosted backup has been reconciled.
+
 ## Staging on 21 December 2026
 
 The private Supabase schema `medlens_stage_20261221` contains a verified copy of 38 local SQLite tables and 8 Supabase public tables, totaling 2,363 source rows before reconciliation. Original source stores were left in place. The pre-migration observations are in [the audit](storage-audit.md). The hosted SQLite file has not been compared. Staging is a snapshot with no replication. Keep real users on the original deployment until cutover.

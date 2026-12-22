@@ -8,26 +8,23 @@ services:
     rootDir: .
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn disease_prediction.api.main:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /health
-    autoDeploy: true
+    healthCheckPath: /readyz
+    autoDeployTrigger: commit
 
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
 
-      # ── Supabase PostgreSQL (Hospital ERP) ────────────────────────────────
-      # Set actual values in Render Dashboard → Environment
+      # Set these privately in Render. Existing services need manual configuration.
+      - key: AVENQRA_ENV
+        value: production
+      - key: AVENQRA_SEED_DEMO
+        value: "false"
       - key: MEDLENS_SCHEMA
         sync: false
-      - key: SUPABASE_DB_HOST
+      - key: SUPABASE_DB_URL
         sync: false
-      - key: SUPABASE_DB_PORT
-        sync: false
-      - key: SUPABASE_DB_USER
-        sync: false
-      - key: SUPABASE_DB_PASSWORD
-        sync: false
-      - key: SUPABASE_DB_NAME
+      - key: HOSPITAL_PORTAL_PASSWORD
         sync: false
 
       # ── OpenRouter AI ─────────────────────────────────────────────────────
@@ -55,7 +52,7 @@ services:
       - key: ADMIN_GATEWAY_TOKEN
         sync: false
       - key: SMS_GATEWAY_ENABLED
-        value: "true"
+        value: "false"
       - key: SMS_DAILY_LIMIT
         value: "100"
 
@@ -64,7 +61,7 @@ services:
     name: avenqra-patient
     runtime: static
     staticPublishPath: ./patient_website
-    autoDeploy: true
+    autoDeployTrigger: commit
     routes:
       - type: rewrite
         source: /*
@@ -75,7 +72,7 @@ services:
     name: avenqra-hospital
     runtime: static
     staticPublishPath: ./hospital_website
-    autoDeploy: true
+    autoDeployTrigger: commit
     routes:
       - type: rewrite
         source: /*

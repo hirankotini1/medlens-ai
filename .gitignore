@@ -42,3 +42,4 @@ scratch/
 *.db-shm
 *.db-wal
 *.db-journal
+medlens.env

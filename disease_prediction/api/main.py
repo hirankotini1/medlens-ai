@@ -449,6 +449,17 @@ def get_ml_model_registry():
 
 
 
+@app.get("/readyz", include_in_schema=False)
+def readiness():
+    # Render probes this endpoint frequently. Avoid loading the ML models.
+    if not db.test_sqlite():
+        try:
+            db.check_database()
+        except (RuntimeError, ValueError):
+            return JSONResponse({"status": "unavailable"}, status_code=503)
+    return {"status": "ready"}
+
+
 @app.get("/health", tags=["Health & Info"])
 @app.get("/api/health", tags=["Health & Info"])
 def health_check():

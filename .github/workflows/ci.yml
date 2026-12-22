@@ -40,4 +40,4 @@ jobs:
           AVENQRA_ENV: "development"
           AVENQRA_SEED_DEMO: "true"
         run: |
-          pytest test_p0_security_regression.py test_p1_p2_p3_enterprise.py test_security_lockout.py test_sms_gateway.py test_api.py test_pathology_system.py -v --tb=short
+          pytest test_p0_security_regression.py test_p1_p2_p3_enterprise.py test_security_lockout.py test_sms_gateway.py test_api.py test_pathology_system.py test_render_config.py test_opd_queue.py -v --tb=short

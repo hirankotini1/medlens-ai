@@ -51,3 +51,57 @@ def test_existing_settings_win(monkeypatch):
     assert connection_options()["user"] == "existing"
     monkeypatch.setenv("SUPABASE_DB_PORT", "70000")
     assert not SupabaseHospitalClient.is_configured()
+
+
+def test_render_secret_file(tmp_path, monkeypatch):
+    from disease_prediction.api.postgres import load_render_settings
+    path = tmp_path / "medlens.env"
+    path.write_text("SUPABASE_DB_HOST=pooler.test\nSUPABASE_DB_USER=file\nSUPABASE_DB_PASSWORD=abc$123\n")
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("SUPABASE_DB_USER", "dashboard")
+    load_render_settings(path)
+    assert connection_options()["host"] == "pooler.test"
+    assert connection_options()["user"] == "dashboard"
+    assert connection_options()["password"] == "abc$123"
+
+
+@pytest.mark.parametrize("rows, error", [(2, None), (1, "incomplete")])
+def test_readonly_database_check(monkeypatch, rows, error):
+    from unittest.mock import MagicMock
+    from disease_prediction.api import postgres
+    conn = MagicMock()
+    cursor = conn.cursor.return_value.__enter__.return_value
+    cursor.fetchone.return_value = ("medlens", rows)
+    monkeypatch.setenv("MEDLENS_SCHEMA", "medlens")
+    monkeypatch.setattr(postgres, "connect_raw", lambda: conn)
+    if error:
+        with pytest.raises(DatabaseConfigError, match=error):
+            postgres.check_database()
+    else:
+        postgres.check_database()
+    conn.set_session.assert_called_once_with(readonly=True)
+    conn.close.assert_called_once()
+    conn.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", ["UndefinedTable", "InsufficientPrivilege", "OperationalError"])
+def test_database_failure_is_redacted(monkeypatch, failure):
+    import psycopg2
+    from disease_prediction.api import postgres
+    def fail():
+        raise getattr(psycopg2.errors, failure)("private-value")
+    monkeypatch.setattr(postgres, "connect_raw", fail)
+    with pytest.raises(DatabaseConfigError) as error:
+        postgres.check_database()
+    assert "private-value" not in str(error.value)
+
+
+def test_readiness_is_unavailable_on_database_failure(monkeypatch):
+    from disease_prediction.api import main
+    monkeypatch.setattr(main.db, "test_sqlite", lambda: False)
+    def fail():
+        raise DatabaseConfigError("private-value")
+    monkeypatch.setattr(main.db, "check_database", fail)
+    result = main.readiness()
+    assert result.status_code == 503
+    assert b"private-value" not in result.body

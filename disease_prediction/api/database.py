@@ -1,7 +1,7 @@
 import os 
 import sys
 import sqlite3
-from disease_prediction.api.postgres import ClinicalConnection, test_sqlite
+from disease_prediction.api.postgres import ClinicalConnection, check_database, test_sqlite
 import json 
 import hashlib 
 import secrets 
@@ -104,12 +104,7 @@ def get_db_connection():
 
 def init_db ():
     if not test_sqlite():
-        conn = get_db_connection()
-        try:
-            if conn.execute("SELECT count(*) FROM migration_manifest WHERE source_table IN ('sqlite.patients', 'public.staff_users')").fetchone()[0] != 2:
-                raise RuntimeError("Supabase migration is incomplete")
-        finally:
-            conn.close()
+        check_database()
         return
     abs_path = os.path.abspath(DB_PATH)
     conn = _raw_db_connect(abs_path)

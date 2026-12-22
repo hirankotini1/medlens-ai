@@ -9,6 +9,12 @@ from psycopg2 import extensions, sql
 from psycopg2.extras import DictCursor
 from dotenv import load_dotenv
 
+def load_render_settings(path=Path("/etc/secrets/medlens.env")):
+    if os.getenv("RENDER") == "true" and path.is_file():
+        load_dotenv(path, override=False, interpolate=False)
+
+
+load_render_settings()
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
@@ -87,6 +93,40 @@ def scope(conn):
         cur.execute(sql.SQL("SET LOCAL search_path TO {}, pg_catalog").format(sql.Identifier(schema_name())))
 
 
+def check_database():
+    """Validate the actual runtime connection without inserting or updating records."""
+    from contextlib import closing
+
+    try:
+        with closing(connect_raw()) as conn:
+            conn.set_session(readonly=True)
+            scope(conn)
+            with conn.cursor() as cur:
+                # Batch existence and read-permission checks in one round trip.
+                cur.execute("""SET LOCAL statement_timeout = '5s';
+                    SELECT * FROM patients LIMIT 0;
+                    SELECT * FROM patient_appointments LIMIT 0;
+                    SELECT * FROM lab_reports LIMIT 0;
+                    SELECT * FROM staff_users LIMIT 0;
+                    SELECT * FROM hospital_beds LIMIT 0;
+                    SELECT current_schema(), count(DISTINCT source_table)
+                    FROM migration_manifest
+                    WHERE source_table IN ('sqlite.patients', 'public.staff_users')""")
+                current, entries = cur.fetchone()
+                if current != schema_name():
+                    raise DatabaseConfigError("MEDLENS_SCHEMA is missing or the database user lacks USAGE.")
+                if entries != 2:
+                    raise DatabaseConfigError("Supabase migration is incomplete. Verify the migration manifest.")
+    except psycopg2.errors.UndefinedTable:
+        raise DatabaseConfigError("Missing Supabase tables. Verify MEDLENS_SCHEMA and the migration.") from None
+    except psycopg2.errors.InsufficientPrivilege:
+        raise DatabaseConfigError("The configured Supabase role cannot read the migrated schema.") from None
+    except psycopg2.Error:
+        raise DatabaseConfigError(
+            "Supabase connection or query failed. Check the pooler URL, credentials and network access."
+        ) from None
+
+
 def erp_connection():
     conn = connect_raw()
     scope(conn)
@@ -126,3 +166,11 @@ class ClinicalConnection:
 
     def close(self):
         self.raw.close()
+
+
+if __name__ == "__main__":
+    try:
+        check_database()
+    except (DatabaseConfigError, ValueError) as exc:
+        raise SystemExit(str(exc)) from None
+    print("Supabase read-only startup checks passed for", schema_name())
